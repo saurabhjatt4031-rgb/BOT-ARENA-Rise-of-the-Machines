@@ -1,0 +1,820 @@
+import {
+  Achievement,
+  AIDifficulty,
+  CrestStyle,
+  DailyMission,
+  EmoteId,
+  GameModeConfig,
+  GameModeId,
+  MapConfig,
+  MapId,
+  PaintFinish,
+  PowerUpType,
+  RankTier,
+  RobotClassConfig,
+  RobotClassId,
+  RobotCustomization,
+  WeaponSkin,
+} from './types';
+
+export const ROBOT_CLASSES: Record<RobotClassId, RobotClassConfig> = {
+  shadow: {
+    id: 'shadow',
+    name: 'Shadow',
+    codename: 'FF-01 PHANTOM',
+    role: 'Invisibility Assassin',
+    description:
+      'Stealth assassin equipped with twin phase-blade darts. Active Skill: Invisibility (5s cloak, 35s cooldown; firing cancels invisibility).',
+    maxHp: 240,
+    maxShield: 90,
+    moveSpeed: 13.6,
+    dashCharges: 2,
+    dashCooldown: 2.4,
+    primaryName: 'Shadow Blade Darts',
+    primaryDamage: 20,
+    primaryFireRate: 4.5,
+    primarySpeed: 54,
+    primaryRange: 42,
+    secondaryName: 'Phantom Crescent Slash',
+    secondaryDamage: 56,
+    secondaryCooldown: 5.0,
+    abilityName: 'Invisibility',
+    abilityDescription:
+      'Become partially invisible for 5s so enemies cannot easily detect you. Firing a weapon cancels invisibility. Cooldown: 35s.',
+    abilityDuration: 5.0,
+    abilityCooldown: 35.0,
+    ultimateName: 'Phantom Overclock',
+    ultimateDescription: 'Resets air-dashes and launches triple spectral blade bursts.',
+    ultimateDuration: 6.0,
+    accentColor: '#A855F7',
+    visorColor: '#312E81',
+    armorReduction: 0.05,
+    hoverHeight: 1.34,
+    bodyScale: 0.96,
+  },
+  titan: {
+    id: 'titan',
+    name: 'Titan',
+    codename: 'FF-02 AEGIS',
+    role: 'Energy Shield Defender',
+    description:
+      'Heavy armored juggernaut with twin plasma cannons. Active Skill: Energy Shield (absorbs up to 150 HP for 6s, 40s cooldown).',
+    maxHp: 380,
+    maxShield: 140,
+    moveSpeed: 10.6,
+    dashCharges: 1,
+    dashCooldown: 3.2,
+    primaryName: 'Heavy Plasma Cannons',
+    primaryDamage: 28,
+    primaryFireRate: 2.7,
+    primarySpeed: 42,
+    primaryRange: 36,
+    secondaryName: 'Concussion Blast',
+    secondaryDamage: 52,
+    secondaryCooldown: 5.5,
+    abilityName: 'Energy Shield',
+    abilityDescription:
+      'Project a visible blue energy barrier that absorbs up to 150 incoming damage for 6s or until destroyed. Cooldown: 40s.',
+    abilityDuration: 6.0,
+    abilityCooldown: 40.0,
+    ultimateName: 'Seismic Nova',
+    ultimateDescription: 'Detonates heavy seismic shockwaves around Titan.',
+    ultimateDuration: 6.0,
+    accentColor: '#38BDF8',
+    visorColor: '#1D4ED8',
+    armorReduction: 0.2,
+    hoverHeight: 1.44,
+    bodyScale: 1.22,
+  },
+  blaze: {
+    id: 'blaze',
+    name: 'Blaze',
+    codename: 'FF-03 PYRO',
+    role: 'Speed Boost Striker',
+    description:
+      'High-output flame striker with rapid twin pulse blasters. Active Skill: Speed Boost (+40% speed for 7s with fire trail, shoot anytime, 30s cooldown).',
+    maxHp: 255,
+    maxShield: 95,
+    moveSpeed: 13.4,
+    dashCharges: 2,
+    dashCooldown: 2.3,
+    primaryName: 'Blaze Pulse Blasters',
+    primaryDamage: 16,
+    primaryFireRate: 6.4,
+    primarySpeed: 48,
+    primaryRange: 44,
+    secondaryName: 'Firestorm Rockets',
+    secondaryDamage: 40,
+    secondaryCooldown: 4.5,
+    abilityName: 'Speed Boost',
+    abilityDescription:
+      'Increase movement speed by 40% for 7s with a blazing fire trail while keeping full shooting capability. Cooldown: 30s.',
+    abilityDuration: 7.0,
+    abilityCooldown: 30.0,
+    ultimateName: 'Hyper Barrage',
+    ultimateDescription: 'Ignites rapid twin-pod plasma salvos with turbo thrust.',
+    ultimateDuration: 6.0,
+    accentColor: '#F97316',
+    visorColor: '#9A3412',
+    armorReduction: 0.06,
+    hoverHeight: 1.36,
+    bodyScale: 1.0,
+  },
+  medic: {
+    id: 'medic',
+    name: 'Medic',
+    codename: 'FF-04 LIFELINE',
+    role: 'Healing Aura Support',
+    description:
+      'Combat field medic with rotary bio-rivet blaster and sentry turret. Active Skill: Healing Aura (15 HP/s for 5s, max 75 HP in 5m radius, 40s cooldown).',
+    maxHp: 280,
+    maxShield: 105,
+    moveSpeed: 12.2,
+    dashCharges: 1,
+    dashCooldown: 2.7,
+    primaryName: 'Bio-Rivet Blaster',
+    primaryDamage: 17,
+    primaryFireRate: 5.5,
+    primarySpeed: 46,
+    primaryRange: 42,
+    secondaryName: 'Deploy Med-Turret',
+    secondaryDamage: 18,
+    secondaryCooldown: 8.0,
+    abilityName: 'Healing Aura',
+    abilityDescription:
+      'Activate a 5m healing zone restoring 15 HP/sec for 5s (max 75 HP) to you and nearby teammates. Cooldown: 40s.',
+    abilityDuration: 5.0,
+    abilityCooldown: 40.0,
+    ultimateName: 'Fortress Overdrive',
+    ultimateDescription: 'Supercharges team armor and sentry support.',
+    ultimateDuration: 6.5,
+    accentColor: '#10B981',
+    visorColor: '#065F46',
+    armorReduction: 0.1,
+    hoverHeight: 1.36,
+    bodyScale: 1.04,
+  },
+};
+
+export const ROBOT_CLASS_LIST: RobotClassConfig[] = Object.values(ROBOT_CLASSES);
+
+export const ARENA_MAPS: Record<MapId, MapConfig> = {
+  sky_island: {
+    id: 'sky_island',
+    name: 'Skyfall Island',
+    subtitle: 'Massive 50/100-Bot Drop Zone',
+    region: 'Battle Royale',
+    description:
+      'Huge open island surrounded by ocean with radar compounds, reactor citadel, dockyard, and shrinking danger zone for 50 or 100 sky-dropping robots.',
+    gravity: 22,
+    ambientSky: '#7DD3FC',
+    skyTopColor: '#0284C7',
+    fogColor: '#BAE6FD',
+    floorColor: '#2E5A3E',
+    accentColor: '#38BDF8',
+    sunColor: '#FEF9C3',
+    wallPrimary: '#334155',
+    wallSecondary: '#F59E0B',
+    floorStyle: 'hex',
+    hazardLabel: 'Shrinking Plasma Storm',
+    arenaRadius: 150,
+  },
+  cyber_lab: {
+    id: 'cyber_lab',
+    name: 'Cyber Lab',
+    subtitle: 'Giant Robotics Desk',
+    region: 'Miniature',
+    description:
+      'Battle across giant RGB mechanical keyboard keys, glowing circuit pads, and articulated yellow lab arms.',
+    gravity: 22,
+    ambientSky: '#0B1221',
+    skyTopColor: '#040814',
+    fogColor: '#0D1528',
+    floorColor: '#151E30',
+    accentColor: '#06B6D4',
+    sunColor: '#E0F2FE',
+    wallPrimary: '#1D4ED8',
+    wallSecondary: '#334155',
+    floorStyle: 'circuit',
+    hazardLabel: 'High-Voltage Bus Strips',
+    arenaRadius: 34,
+  },
+  taj_courtyard: {
+    id: 'taj_courtyard',
+    name: 'Agra Marble Courtyard',
+    subtitle: 'Taj Mahal Sunset Gardens',
+    region: 'India',
+    description:
+      'Soar over inlaid white marble terraces, Mughal reflecting water pools, domed chhatri pavilions, and golden sunset minarets.',
+    gravity: 22,
+    ambientSky: '#4A2431',
+    skyTopColor: '#1E152A',
+    fogColor: '#3B202C',
+    floorColor: '#DBD5C9',
+    accentColor: '#F59E0B',
+    sunColor: '#FDE68A',
+    wallPrimary: '#B91C1C',
+    wallSecondary: '#E7E5E4',
+    floorStyle: 'marble',
+    hazardLabel: 'Reflecting Pool Channels',
+    arenaRadius: 36,
+  },
+  jaipur_fort: {
+    id: 'jaipur_fort',
+    name: 'Jaipur Pink Palace',
+    subtitle: 'Hawa Mahal & Amber Stepwell',
+    region: 'India',
+    description:
+      'Battle across pink sandstone fort walls, stepped baori terraces, arched jharokha balconies, and desert thermal jump pads.',
+    gravity: 22,
+    ambientSky: '#4A221B',
+    skyTopColor: '#23131A',
+    fogColor: '#3D1D18',
+    floorColor: '#8C4339',
+    accentColor: '#FB923C',
+    sunColor: '#FED7AA',
+    wallPrimary: '#C2410C',
+    wallSecondary: '#FDBA74',
+    floorStyle: 'sandstone',
+    hazardLabel: 'Desert Wind Updrafts',
+    arenaRadius: 35,
+  },
+  varanasi_ghats: {
+    id: 'varanasi_ghats',
+    name: 'Varanasi Sacred Ghats',
+    subtitle: 'Evening Ganga Aarti Steps',
+    region: 'India',
+    description:
+      'Glide over carved riverside stone steps, flickering golden diya lanterns, moored wooden boats, and tall temple shikhara spires.',
+    gravity: 22,
+    ambientSky: '#1E1B3A',
+    skyTopColor: '#0A091E',
+    fogColor: '#191632',
+    floorColor: '#3B3452',
+    accentColor: '#FBBF24',
+    sunColor: '#FDE047',
+    wallPrimary: '#B45309',
+    wallSecondary: '#57534E',
+    floorStyle: 'sandstone',
+    hazardLabel: 'Sacred River Edge',
+    arenaRadius: 35,
+  },
+  mumbai_skyline: {
+    id: 'mumbai_skyline',
+    name: 'Mumbai Sea Link',
+    subtitle: 'Marine Cyber-Harbor',
+    region: 'India',
+    description:
+      'Skirmish beneath towering cable-stayed Sea Link pylons, a miniature Gateway arch, yellow-black hover cabs, and coastal crosswinds.',
+    gravity: 21.5,
+    ambientSky: '#13273D',
+    skyTopColor: '#08111F',
+    fogColor: '#102135',
+    floorColor: '#1E293B',
+    accentColor: '#38BDF8',
+    sunColor: '#FDE68A',
+    wallPrimary: '#0284C7',
+    wallSecondary: '#FACC15',
+    floorStyle: 'metal',
+    hazardLabel: 'Monsoon Harbor Lanes',
+    arenaRadius: 36,
+  },
+  kitchen_chaos: {
+    id: 'kitchen_chaos',
+    name: 'Kitchen Chaos',
+    subtitle: 'Oversized Countertop',
+    region: 'Miniature',
+    description:
+      'Soar past giant ceramic plates, polished steel spoons, slippery water spills, and tumbling spice canisters.',
+    gravity: 22,
+    ambientSky: '#2C231D',
+    skyTopColor: '#16110E',
+    fogColor: '#261E19',
+    floorColor: '#3B322B',
+    accentColor: '#F59E0B',
+    sunColor: '#FEF3C7',
+    wallPrimary: '#B45309',
+    wallSecondary: '#D6D3D1',
+    floorStyle: 'tile',
+    hazardLabel: 'Slippery Water Spills',
+    arenaRadius: 34,
+  },
+  neon_city: {
+    id: 'neon_city',
+    name: 'Neon City',
+    subtitle: 'Skyscraper Rooftops',
+    region: 'Sci-Fi',
+    description:
+      'High-altitude rooftop skyline featuring moving elevator lifts, jump boost pads, and glowing billboards.',
+    gravity: 21,
+    ambientSky: '#090D1A',
+    skyTopColor: '#030612',
+    fogColor: '#0B1020',
+    floorColor: '#141B2D',
+    accentColor: '#38BDF8',
+    sunColor: '#BAE6FD',
+    wallPrimary: '#0284C7',
+    wallSecondary: '#4C1D95',
+    floorStyle: 'hex',
+    hazardLabel: 'Rooftop Transformer Arcs',
+    arenaRadius: 36,
+  },
+  toxic_jungle: {
+    id: 'toxic_jungle',
+    name: 'Toxic Jungle',
+    subtitle: 'Bio-Lab Terrarium',
+    region: 'Sci-Fi',
+    description:
+      'Navigate giant alien ferns, rocky archway tunnels, glowing spore pods, and bubbling acid puddles.',
+    gravity: 22,
+    ambientSky: '#071F17',
+    skyTopColor: '#03100C',
+    fogColor: '#09221A',
+    floorColor: '#122B22',
+    accentColor: '#22C55E',
+    sunColor: '#BBF7D0',
+    wallPrimary: '#15803D',
+    wallSecondary: '#365314',
+    floorStyle: 'hex',
+    hazardLabel: 'Corrosive Acid Pools',
+    arenaRadius: 35,
+  },
+  space_station: {
+    id: 'space_station',
+    name: 'Space Station',
+    subtitle: 'Low-Gravity Orbital Deck',
+    region: 'Sci-Fi',
+    description:
+      'Reduced gravity extends air-time across floating hex platforms, airlock barriers, and rotating orbital rings.',
+    gravity: 11.5,
+    ambientSky: '#04060D',
+    skyTopColor: '#010206',
+    fogColor: '#060914',
+    floorColor: '#111625',
+    accentColor: '#60A5FA',
+    sunColor: '#DBEAFE',
+    wallPrimary: '#2563EB',
+    wallSecondary: '#64748B',
+    floorStyle: 'metal',
+    hazardLabel: 'Low-G Plasma Vents',
+    arenaRadius: 36,
+  },
+  toy_factory: {
+    id: 'toy_factory',
+    name: 'Toy Factory',
+    subtitle: 'Assembly Floor',
+    region: 'Miniature',
+    description:
+      'Fight across moving conveyor belts, oversized colorful blocks, spinning gears, and rhythmic crusher pistons.',
+    gravity: 22,
+    ambientSky: '#1C1628',
+    skyTopColor: '#0D0A14',
+    fogColor: '#191424',
+    floorColor: '#262038',
+    accentColor: '#FB923C',
+    sunColor: '#FFEDD5',
+    wallPrimary: '#EA580C',
+    wallSecondary: '#EAB308',
+    floorStyle: 'metal',
+    hazardLabel: 'Conveyor Belts & Crushers',
+    arenaRadius: 35,
+  },
+};
+
+export const ARENA_MAP_LIST: MapConfig[] = Object.values(ARENA_MAPS);
+
+export const GAME_MODES: Record<GameModeId, GameModeConfig> = {
+  '1v1': {
+    id: '1v1',
+    name: '1v1 Duel',
+    shortDesc: 'Head-to-head tactical duel. First to 5 eliminations wins.',
+    teamBased: true,
+    playersPerTeam: 1,
+    botCount: 1,
+    durationSeconds: 180,
+    scoreToWin: 5,
+    supportsMultiplayer: true,
+  },
+  '2v2': {
+    id: '2v2',
+    name: '2v2 Team Deathmatch',
+    shortDesc: '2v2 squad TDM with team spawn barriers. First to 10 eliminations wins.',
+    teamBased: true,
+    playersPerTeam: 2,
+    botCount: 3,
+    durationSeconds: 210,
+    scoreToWin: 10,
+    supportsMultiplayer: true,
+  },
+  '4v4': {
+    id: '4v4',
+    name: '4v4 Team Deathmatch',
+    shortDesc: 'Free Fire style 4v4 TDM · 10 min · First team to 40 kills wins.',
+    teamBased: true,
+    playersPerTeam: 4,
+    botCount: 7,
+    durationSeconds: 600,
+    scoreToWin: 40,
+    supportsMultiplayer: true,
+  },
+  ffa: {
+    id: 'ffa',
+    name: 'Free For All',
+    shortDesc: '6 bots enter, every machine for itself. First to 12 eliminations wins.',
+    teamBased: false,
+    playersPerTeam: 1,
+    botCount: 5,
+    durationSeconds: 210,
+    scoreToWin: 12,
+    supportsMultiplayer: true,
+  },
+  royale: {
+    id: 'royale',
+    name: 'Sky Drop Royale (50/100)',
+    shortDesc: '50 or 100 robots drop from the sky across a huge island. Last robot standing wins.',
+    teamBased: false,
+    playersPerTeam: 1,
+    botCount: 99,
+    durationSeconds: 720,
+    scoreToWin: 1,
+    supportsMultiplayer: true,
+  },
+  capture: {
+    id: 'capture',
+    name: 'Energy Capture',
+    shortDesc: 'Hold the central power node to charge your team core to 100%.',
+    teamBased: true,
+    playersPerTeam: 3,
+    botCount: 5,
+    durationSeconds: 240,
+    scoreToWin: 100,
+    supportsMultiplayer: true,
+  },
+  lastbot: {
+    id: 'lastbot',
+    name: 'Last Bot Standing',
+    shortDesc: 'Elimination survival while the safe zone shrinks every 20 seconds.',
+    teamBased: false,
+    playersPerTeam: 1,
+    botCount: 5,
+    durationSeconds: 180,
+    scoreToWin: 1,
+    supportsMultiplayer: false,
+  },
+  bosshunt: {
+    id: 'bosshunt',
+    name: 'Boss Hunt',
+    shortDesc: 'Squad up against OMEGA CORE, a giant armored war-mech boss.',
+    teamBased: true,
+    playersPerTeam: 3,
+    botCount: 3,
+    durationSeconds: 240,
+    scoreToWin: 1,
+    supportsMultiplayer: true,
+  },
+  rush: {
+    id: 'rush',
+    name: 'Robot Rush',
+    shortDesc: 'High-speed checkpoint sprint through obstacles, boost rings, and rival bots.',
+    teamBased: false,
+    playersPerTeam: 1,
+    botCount: 3,
+    durationSeconds: 150,
+    scoreToWin: 8,
+    supportsMultiplayer: false,
+  },
+  training: {
+    id: 'training',
+    name: 'Training Mode',
+    shortDesc: 'Practice movement, aim, abilities, and ultimates against target bots.',
+    teamBased: true,
+    playersPerTeam: 1,
+    botCount: 3,
+    durationSeconds: 600,
+    scoreToWin: 999,
+    supportsMultiplayer: false,
+  },
+};
+
+export const GAME_MODE_LIST: GameModeConfig[] = Object.values(GAME_MODES);
+
+export const PAINT_FINISHES: Record<
+  PaintFinish,
+  { label: string; primary: string; secondary: string; cost: number }
+> = {
+  classic_white: {
+    label: 'Factory White',
+    primary: '#EFF3F8',
+    secondary: '#94A3B8',
+    cost: 0,
+  },
+  titanium_silver: {
+    label: 'Brushed Titanium',
+    primary: '#CBD5E1',
+    secondary: '#64748B',
+    cost: 150,
+  },
+  obsidian_stealth: {
+    label: 'Obsidian Matte',
+    primary: '#1E293B',
+    secondary: '#475569',
+    cost: 300,
+  },
+  solar_gold: {
+    label: 'Solar Alloy',
+    primary: '#F59E0B',
+    secondary: '#B45309',
+    cost: 500,
+  },
+  cobalt_blue: {
+    label: 'Cobalt Strike',
+    primary: '#2563EB',
+    secondary: '#1E3A8A',
+    cost: 350,
+  },
+  crimson_strike: {
+    label: 'Crimson Spec',
+    primary: '#DC2626',
+    secondary: '#7F1D1D',
+    cost: 400,
+  },
+};
+
+export const WEAPON_SKINS: Record<
+  WeaponSkin,
+  { label: string; color: string; metalness: number; cost: number }
+> = {
+  factory_chrome: {
+    label: 'Chrome Steel',
+    color: '#CBD5E1',
+    metalness: 0.85,
+    cost: 0,
+  },
+  carbon_orange: {
+    label: 'Carbon & Amber',
+    color: '#334155',
+    metalness: 0.55,
+    cost: 200,
+  },
+  neon_cobalt: {
+    label: 'Cobalt Ion',
+    color: '#1D4ED8',
+    metalness: 0.75,
+    cost: 300,
+  },
+  gold_champion: {
+    label: 'Champion Gold',
+    color: '#FBBF24',
+    metalness: 0.92,
+    cost: 600,
+  },
+};
+
+export const EMOTE_LIST: { id: EmoteId; label: string; cost: number }[] = [
+  { id: 'spin_cheer', label: 'Victory Spin', cost: 0 },
+  { id: 'wave_salute', label: 'Pod Salute', cost: 100 },
+  { id: 'hover_flip', label: '360 Hover Flip', cost: 250 },
+  { id: 'spark_flex', label: 'Overcharge Flex', cost: 350 },
+];
+
+export const CREST_LABELS: Record<CrestStyle, string> = {
+  crest_shadow: 'Shadow Stealth Cowl',
+  crest_titan: 'Titan Twin Horns',
+  crest_blaze: 'Blaze Aero Spoiler',
+  crest_medic: 'Medic Halo Beacon',
+};
+
+export const EYE_COLORS = [
+  { label: 'Classic Orange', color: '#FF6B00' },
+  { label: 'Visor Cyan', color: '#00E5FF' },
+  { label: 'Bio Emerald', color: '#22C55E' },
+  { label: 'Ruby Core', color: '#EF4444' },
+  { label: 'Plasma Violet', color: '#A855F7' },
+];
+
+export const BOOSTER_COLORS = [
+  { label: 'Ion Cyan', color: '#06B6D4' },
+  { label: 'Solar Amber', color: '#F59E0B' },
+  { label: 'Nitro Emerald', color: '#10B981' },
+  { label: 'Crimson Flame', color: '#F43F5E' },
+];
+
+export const POWERUP_INFO: Record<
+  PowerUpType,
+  { label: string; color: string; short: string }
+> = {
+  mega_laser: { label: 'Mega Laser', color: '#38BDF8', short: 'MEGA BEAM' },
+  freeze_bomb: { label: 'Freeze Core', color: '#67E8F9', short: 'FREEZE AMMO' },
+  speed_boost: { label: 'Hyper Thrust', color: '#FACC15', short: '+45% SPEED' },
+  shield_bubble: { label: 'Shield Bubble', color: '#3B82F6', short: '+100 SHIELD' },
+  emp_charge: { label: 'EMP Surge', color: '#A855F7', short: 'EMP SHOCK' },
+  health_restore: { label: 'Nano Repair', color: '#22C55E', short: '+70 HP' },
+  double_damage: { label: '2X Overcharge', color: '#EF4444', short: '2X DAMAGE' },
+  ult_battery: { label: 'Ult Battery', color: '#F97316', short: '+50% ULT' },
+};
+
+export const DEFAULT_CUSTOMIZATIONS: Record<RobotClassId, RobotCustomization> = {
+  shadow: {
+    crest: 'crest_shadow',
+    eyeColor: '#A855F7',
+    paint: 'obsidian_stealth',
+    boosterColor: '#06B6D4',
+    weaponSkin: 'neon_cobalt',
+    selectedEmote: 'hover_flip',
+  },
+  titan: {
+    crest: 'crest_titan',
+    eyeColor: '#00E5FF',
+    paint: 'cobalt_blue',
+    boosterColor: '#06B6D4',
+    weaponSkin: 'factory_chrome',
+    selectedEmote: 'spark_flex',
+  },
+  blaze: {
+    crest: 'crest_blaze',
+    eyeColor: '#FF6B00',
+    paint: 'crimson_strike',
+    boosterColor: '#F59E0B',
+    weaponSkin: 'carbon_orange',
+    selectedEmote: 'spin_cheer',
+  },
+  medic: {
+    crest: 'crest_medic',
+    eyeColor: '#22C55E',
+    paint: 'classic_white',
+    boosterColor: '#10B981',
+    weaponSkin: 'factory_chrome',
+    selectedEmote: 'wave_salute',
+  },
+};
+
+export interface RankDefinition {
+  rankNumber: number;
+  code: string;
+  tier: RankTier;
+  minMmr: number;
+  color: string;
+  insignia: string;
+}
+
+export const RANK_THRESHOLDS: RankDefinition[] = [
+  { rankNumber: 1, code: 'SEP', tier: 'Sepoy (Sipahi)', minMmr: 0, color: '#94A3B8', insignia: 'Plain Shoulder Strap' },
+  { rankNumber: 2, code: 'L/NK', tier: 'Lance Naik', minMmr: 1060, color: '#CBD5E1', insignia: '1 Chevron' },
+  { rankNumber: 3, code: 'NK', tier: 'Naik', minMmr: 1130, color: '#34D399', insignia: '2 Chevrons' },
+  { rankNumber: 4, code: 'HAV', tier: 'Havildar', minMmr: 1210, color: '#10B981', insignia: '3 Chevrons' },
+  { rankNumber: 5, code: 'NB SUB', tier: 'Naib Subedar', minMmr: 1300, color: '#38BDF8', insignia: '1 Star + JCO Ribbon' },
+  { rankNumber: 6, code: 'SUB', tier: 'Subedar', minMmr: 1400, color: '#06B6D4', insignia: '2 Stars + JCO Ribbon' },
+  { rankNumber: 7, code: 'SM', tier: 'Subedar Major', minMmr: 1510, color: '#60A5FA', insignia: 'National Emblem + JCO Ribbon' },
+  { rankNumber: 8, code: 'LT', tier: 'Lieutenant', minMmr: 1630, color: '#818CF8', insignia: '2 Stars' },
+  { rankNumber: 9, code: 'CAPT', tier: 'Captain', minMmr: 1760, color: '#A78BFA', insignia: '3 Stars' },
+  { rankNumber: 10, code: 'MAJ', tier: 'Major', minMmr: 1900, color: '#C084FC', insignia: 'National Emblem' },
+  { rankNumber: 11, code: 'LT COL', tier: 'Lieutenant Colonel', minMmr: 2050, color: '#E879F9', insignia: 'National Emblem + 1 Star' },
+  { rankNumber: 12, code: 'COL', tier: 'Colonel', minMmr: 2210, color: '#F472B6', insignia: 'National Emblem + 2 Stars' },
+  { rankNumber: 13, code: 'BRIG', tier: 'Brigadier', minMmr: 2380, color: '#FB923C', insignia: 'National Emblem + 3 Stars' },
+  { rankNumber: 14, code: 'MAJ GEN', tier: 'Major General', minMmr: 2560, color: '#F59E0B', insignia: 'Crossed Sword & Baton + 1 Star' },
+  { rankNumber: 15, code: 'LT GEN', tier: 'Lieutenant General', minMmr: 2750, color: '#FBBF24', insignia: 'Crossed Sword & Baton + Emblem' },
+  { rankNumber: 16, code: 'GEN', tier: 'General', minMmr: 2950, color: '#FACC15', insignia: 'Crossed Sword & Baton + Star + Emblem' },
+  { rankNumber: 17, code: 'FM', tier: 'Field Marshal', minMmr: 3200, color: '#F97316', insignia: 'Crossed Batons in Wreath + Emblem' },
+];
+
+export function getRankForMmr(mmr: number): {
+  rankNumber: number;
+  code: string;
+  tier: RankTier;
+  color: string;
+  insignia: string;
+  minMmr: number;
+  nextTier: RankTier | null;
+  nextMmr: number | null;
+} {
+  let current = RANK_THRESHOLDS[0];
+  let next = RANK_THRESHOLDS[1] ?? null;
+  for (let i = 0; i < RANK_THRESHOLDS.length; i++) {
+    if (mmr >= RANK_THRESHOLDS[i].minMmr) {
+      current = RANK_THRESHOLDS[i];
+      next = RANK_THRESHOLDS[i + 1] ?? null;
+    }
+  }
+  return {
+    rankNumber: current.rankNumber,
+    code: current.code,
+    tier: current.tier,
+    color: current.color,
+    insignia: current.insignia,
+    minMmr: current.minMmr,
+    nextTier: next?.tier ?? null,
+    nextMmr: next?.minMmr ?? null,
+  };
+}
+
+export const INITIAL_MISSIONS: DailyMission[] = [
+  {
+    id: 'm_kills',
+    title: 'Destroy 10 enemy bots in any arena',
+    target: 10,
+    progress: 0,
+    rewardCoins: 180,
+    rewardXp: 250,
+    claimed: false,
+    metric: 'kills',
+  },
+  {
+    id: 'm_wins',
+    title: 'Win 2 arena matches',
+    target: 2,
+    progress: 0,
+    rewardCoins: 240,
+    rewardXp: 350,
+    claimed: false,
+    metric: 'wins',
+  },
+  {
+    id: 'm_damage',
+    title: 'Deal 1,500 total combat damage',
+    target: 1500,
+    progress: 0,
+    rewardCoins: 160,
+    rewardXp: 220,
+    claimed: false,
+    metric: 'damage',
+  },
+  {
+    id: 'm_abilities',
+    title: 'Activate 8 special or ultimate abilities',
+    target: 8,
+    progress: 0,
+    rewardCoins: 140,
+    rewardXp: 200,
+    claimed: false,
+    metric: 'abilities',
+  },
+  {
+    id: 'm_destroy',
+    title: 'Shatter 8 arena crates, barriers, or barrels',
+    target: 8,
+    progress: 0,
+    rewardCoins: 200,
+    rewardXp: 280,
+    claimed: false,
+    metric: 'destroy',
+  },
+];
+
+export const INITIAL_ACHIEVEMENTS: Achievement[] = [
+  {
+    id: 'ach_first_blood',
+    title: 'First Circuit Broken',
+    description: 'Score your first bot elimination.',
+    unlocked: false,
+    rewardCoins: 100,
+  },
+  {
+    id: 'ach_victor',
+    title: 'Arena Champion',
+    description: 'Win your first match in Bot Arena.',
+    unlocked: false,
+    rewardCoins: 150,
+  },
+  {
+    id: 'ach_veteran',
+    title: 'Machine Veteran',
+    description: 'Reach 25 career eliminations.',
+    unlocked: false,
+    rewardCoins: 300,
+  },
+  {
+    id: 'ach_customizer',
+    title: 'Master Mechanic',
+    description: 'Unlock a custom armor paint or weapon skin in the Garage.',
+    unlocked: false,
+    rewardCoins: 120,
+  },
+  {
+    id: 'ach_demolition',
+    title: 'Demolition Specialist',
+    description: 'Destroy 15 destructible barriers, crates, or plasma barrels.',
+    unlocked: false,
+    rewardCoins: 250,
+  },
+];
+
+export const SEASON_PASS_TIERS = [
+  { tier: 1, xpRequired: 150, label: '200 Coins Supply', rewardType: 'coins' as const, rewardCoins: 200 },
+  { tier: 2, xpRequired: 350, label: 'Brushed Titanium Paint', rewardType: 'paint' as const, paintId: 'titanium_silver' as const },
+  { tier: 3, xpRequired: 600, label: 'Pod Salute Emote', rewardType: 'emote' as const, emoteId: 'wave_salute' as const },
+  { tier: 4, xpRequired: 900, label: 'Carbon & Amber Weapon', rewardType: 'weaponSkin' as const, weaponSkinId: 'carbon_orange' as const },
+  { tier: 5, xpRequired: 1250, label: '350 Coins Vault', rewardType: 'coins' as const, rewardCoins: 350 },
+  { tier: 6, xpRequired: 1650, label: 'Cobalt Strike Paint', rewardType: 'paint' as const, paintId: 'cobalt_blue' as const },
+  { tier: 7, xpRequired: 2100, label: '360 Hover Flip Emote', rewardType: 'emote' as const, emoteId: 'hover_flip' as const },
+  { tier: 8, xpRequired: 2650, label: 'Champion Gold Weapon', rewardType: 'weaponSkin' as const, weaponSkinId: 'gold_champion' as const },
+];
+
+export const AI_DIFFICULTY_MULTIPLIERS: Record<
+  AIDifficulty,
+  { aimError: number; reactionTime: number; fireProb: number; abilityProb: number; label: string }
+> = {
+  easy: { aimError: 0.3, reactionTime: 0.6, fireProb: 0.42, abilityProb: 0.16, label: 'Easy' },
+  normal: { aimError: 0.18, reactionTime: 0.4, fireProb: 0.62, abilityProb: 0.38, label: 'Normal' },
+  hard: { aimError: 0.08, reactionTime: 0.2, fireProb: 0.9, abilityProb: 0.72, label: 'Hard' },
+  expert: { aimError: 0.03, reactionTime: 0.1, fireProb: 0.98, abilityProb: 0.92, label: 'Expert' },
+};

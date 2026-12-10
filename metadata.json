@@ -1,0 +1,6 @@
+{
+  "name": "BOT ARENA: Rise of the Machines",
+  "description": "Futuristic 3D miniature robot battle arena featuring six customizable robot classes, ten interactive environments, intelligent AI, and real-time WebSocket multiplayer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

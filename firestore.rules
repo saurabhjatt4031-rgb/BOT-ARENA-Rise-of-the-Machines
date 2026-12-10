@@ -1,0 +1,417 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Phase 3: Reusable hardened primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 6 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidPairId(id) {
+      return id is string && id.size() >= 14 && id.size() <= 260 && id.matches('^[a-zA-Z0-9_\\-]+__[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidGameId(id) {
+      return id is string && id.size() == 9 && id.matches('^[0-9]{9}$');
+    }
+
+    function isValidSpecificGameIds(ids) {
+      return ids is map &&
+        ids.keys().hasAll(['tdmId', 'royaleId', 'competitiveId', 'externalId', 'squadTag']) &&
+        ids.keys().hasOnly(['tdmId', 'royaleId', 'competitiveId', 'externalId', 'squadTag']) &&
+        ids.tdmId is string && ids.tdmId.size() <= 32 && ids.tdmId.matches('^[a-zA-Z0-9_\\-# ]*$') &&
+        ids.royaleId is string && ids.royaleId.size() <= 32 && ids.royaleId.matches('^[a-zA-Z0-9_\\-# ]*$') &&
+        ids.competitiveId is string && ids.competitiveId.size() <= 32 && ids.competitiveId.matches('^[a-zA-Z0-9_\\-# ]*$') &&
+        ids.externalId is string && ids.externalId.size() <= 32 && ids.externalId.matches('^[a-zA-Z0-9_\\-# ]*$') &&
+        ids.squadTag is string && ids.squadTag.size() <= 32 && ids.squadTag.matches('^[a-zA-Z0-9_\\-# ]*$');
+    }
+
+    function isValidStats(s) {
+      return s is map &&
+        s.keys().hasAll([
+          'level', 'xp', 'coins', 'mmr', 'seasonXp',
+          'totalWins', 'totalKills', 'totalMatches', 'totalDamage',
+          'totalDestroyedObjects', 'loginStreak'
+        ]) &&
+        s.keys().hasOnly([
+          'level', 'xp', 'coins', 'mmr', 'seasonXp',
+          'totalWins', 'totalKills', 'totalMatches', 'totalDamage',
+          'totalDestroyedObjects', 'loginStreak'
+        ]) &&
+        s.level is int && s.level >= 1 && s.level <= 9999 &&
+        s.xp is int && s.xp >= 0 &&
+        s.coins is int && s.coins >= 0 &&
+        s.mmr is int && s.mmr >= 0 &&
+        s.seasonXp is int && s.seasonXp >= 0 &&
+        s.totalWins is int && s.totalWins >= 0 &&
+        s.totalKills is int && s.totalKills >= 0 &&
+        s.totalMatches is int && s.totalMatches >= 0 &&
+        s.totalDamage is int && s.totalDamage >= 0 &&
+        s.totalDestroyedObjects is int && s.totalDestroyedObjects >= 0 &&
+        s.loginStreak is int && s.loginStreak >= 0;
+    }
+
+    function isValidProgressionData(p) {
+      return p is map &&
+        p.keys().hasAll([
+          'selectedClass', 'claimedPassTiers', 'unlockedPaints',
+          'unlockedWeaponSkins', 'unlockedEmotes', 'missions',
+          'achievements', 'customization', 'destructiblePartsEnabled',
+          'graphicsQuality', 'soundVolume', 'muted', 'privacy'
+        ]) &&
+        p.keys().hasOnly([
+          'selectedClass', 'claimedPassTiers', 'lastDailyClaimDate',
+          'unlockedPaints', 'unlockedWeaponSkins', 'unlockedEmotes',
+          'missions', 'achievements', 'customization',
+          'destructiblePartsEnabled', 'graphicsQuality',
+          'soundVolume', 'muted', 'privacy'
+        ]) &&
+        p.selectedClass in ['shadow', 'titan', 'blaze', 'medic'] &&
+        p.claimedPassTiers is list && p.claimedPassTiers.size() <= 32 &&
+        p.unlockedPaints is list && p.unlockedPaints.size() <= 32 &&
+        p.unlockedWeaponSkins is list && p.unlockedWeaponSkins.size() <= 32 &&
+        p.unlockedEmotes is list && p.unlockedEmotes.size() <= 32 &&
+        p.missions is list && p.missions.size() <= 32 &&
+        p.achievements is list && p.achievements.size() <= 32 &&
+        p.customization is map &&
+        p.destructiblePartsEnabled is bool &&
+        p.graphicsQuality in ['low', 'medium', 'high'] &&
+        p.soundVolume is number && p.soundVolume >= 0 && p.soundVolume <= 1 &&
+        p.muted is bool &&
+        p.privacy is map &&
+        (!('lastDailyClaimDate' in p) || p.lastDailyClaimDate == null || (p.lastDailyClaimDate is string && p.lastDailyClaimDate.size() <= 16));
+    }
+
+    function isValidPrivateProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'gameId', 'playerName', 'nameCustomized',
+          'bio', 'region', 'favoriteMode', 'specificGameIds',
+          'linkedProviders', 'stats', 'progressionData',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'gameId', 'playerName', 'nameCustomized',
+          'bio', 'region', 'favoriteMode', 'specificGameIds',
+          'linkedProviders', 'email', 'stats', 'progressionData',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        isValidGameId(data.gameId) &&
+        data.playerName is string &&
+        data.playerName.size() >= 2 &&
+        data.playerName.size() <= 20 &&
+        data.playerName.matches('^[a-zA-Z0-9 _\\-]+$') &&
+        data.nameCustomized is bool &&
+        data.bio is string &&
+        data.bio.size() <= 140 &&
+        data.region is string &&
+        data.region.size() >= 2 &&
+        data.region.size() <= 32 &&
+        data.region.matches('^[a-zA-Z0-9 _\\-]+$') &&
+        data.favoriteMode is string &&
+        data.favoriteMode.size() >= 2 &&
+        data.favoriteMode.size() <= 24 &&
+        data.favoriteMode.matches('^[a-zA-Z0-9_\\-]+$') &&
+        isValidSpecificGameIds(data.specificGameIds) &&
+        data.linkedProviders is list &&
+        data.linkedProviders.size() <= 4 &&
+        (data.linkedProviders.size() == 0 || data.linkedProviders[0] is string) &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 120)) &&
+        isValidStats(data.stats) &&
+        isValidProgressionData(data.progressionData) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPublicProfile(data) {
+      return data.keys().hasAll([
+          'gameId', 'ownerUid', 'playerName', 'nameCustomized',
+          'bio', 'region', 'selectedClass', 'level', 'mmr',
+          'totalWins', 'totalKills', 'totalMatches', 'specificGameIds', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'gameId', 'ownerUid', 'playerName', 'nameCustomized',
+          'bio', 'region', 'selectedClass', 'level', 'mmr',
+          'totalWins', 'totalKills', 'totalMatches', 'specificGameIds', 'updatedAt'
+        ]) &&
+        isValidGameId(data.gameId) &&
+        isValidId(data.ownerUid) &&
+        data.ownerUid == request.auth.uid &&
+        data.playerName is string &&
+        data.playerName.size() >= 2 &&
+        data.playerName.size() <= 20 &&
+        data.playerName.matches('^[a-zA-Z0-9 _\\-]+$') &&
+        data.nameCustomized is bool &&
+        data.bio is string &&
+        data.bio.size() <= 140 &&
+        data.region is string &&
+        data.region.size() >= 2 &&
+        data.region.size() <= 32 &&
+        data.region.matches('^[a-zA-Z0-9 _\\-]+$') &&
+        data.selectedClass in ['shadow', 'titan', 'blaze', 'medic'] &&
+        data.level is int && data.level >= 1 &&
+        data.mmr is int && data.mmr >= 0 &&
+        data.totalWins is int && data.totalWins >= 0 &&
+        data.totalKills is int && data.totalKills >= 0 &&
+        data.totalMatches is int && data.totalMatches >= 0 &&
+        isValidSpecificGameIds(data.specificGameIds) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFriendRequest(data) {
+      return data.keys().hasAll([
+          'requestId', 'fromUid', 'fromGameId', 'fromName', 'fromLevel',
+          'fromMmr', 'fromClass', 'fromRegion', 'toUid', 'toGameId',
+          'toName', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'requestId', 'fromUid', 'fromGameId', 'fromName', 'fromLevel',
+          'fromMmr', 'fromClass', 'fromRegion', 'toUid', 'toGameId',
+          'toName', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidPairId(data.requestId) &&
+        isValidId(data.fromUid) &&
+        isValidId(data.toUid) &&
+        data.fromUid != data.toUid &&
+        data.requestId == (data.fromUid + '__' + data.toUid) &&
+        isValidGameId(data.fromGameId) &&
+        isValidGameId(data.toGameId) &&
+        data.fromName is string && data.fromName.size() >= 2 && data.fromName.size() <= 20 && data.fromName.matches('^[a-zA-Z0-9 _\\-]+$') &&
+        data.toName is string && data.toName.size() >= 2 && data.toName.size() <= 20 && data.toName.matches('^[a-zA-Z0-9 _\\-]+$') &&
+        data.fromLevel is int && data.fromLevel >= 1 && data.fromLevel <= 9999 &&
+        data.fromMmr is int && data.fromMmr >= 0 &&
+        data.fromClass in ['shadow', 'titan', 'blaze', 'medic'] &&
+        data.fromRegion is string && data.fromRegion.size() >= 2 && data.fromRegion.size() <= 32 && data.fromRegion.matches('^[a-zA-Z0-9 _\\-]+$') &&
+        data.status in ['pending', 'accepted', 'declined'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFriendSnapshot(snap, expectedUid) {
+      return snap is map &&
+        snap.keys().hasAll(['uid', 'gameId', 'playerName', 'level', 'mmr', 'selectedClass', 'region']) &&
+        snap.keys().hasOnly(['uid', 'gameId', 'playerName', 'level', 'mmr', 'selectedClass', 'region']) &&
+        snap.uid == expectedUid &&
+        isValidGameId(snap.gameId) &&
+        snap.playerName is string && snap.playerName.size() >= 2 && snap.playerName.size() <= 20 && snap.playerName.matches('^[a-zA-Z0-9 _\\-]+$') &&
+        snap.level is int && snap.level >= 1 && snap.level <= 9999 &&
+        snap.mmr is int && snap.mmr >= 0 &&
+        snap.selectedClass in ['shadow', 'titan', 'blaze', 'medic'] &&
+        snap.region is string && snap.region.size() >= 2 && snap.region.size() <= 32 && snap.region.matches('^[a-zA-Z0-9 _\\-]+$');
+    }
+
+    function isValidFriendship(data) {
+      return data.keys().hasAll([
+          'pairId', 'users', 'userA', 'userB', 'requestId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'pairId', 'users', 'userA', 'userB', 'requestId', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidPairId(data.pairId) &&
+        isValidPairId(data.requestId) &&
+        data.users is list &&
+        data.users.size() == 2 &&
+        isValidId(data.users[0]) &&
+        isValidId(data.users[1]) &&
+        data.users[0] < data.users[1] &&
+        data.pairId == (data.users[0] + '__' + data.users[1]) &&
+        isValidFriendSnapshot(data.userA, data.users[0]) &&
+        isValidFriendSnapshot(data.userB, data.users[1]) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Owner-private user profile & cross-device progression
+    match /profiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+        isVerifiedUser() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidPrivateProfile(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn() &&
+        isVerifiedUser() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidPrivateProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().gameId == existing().gameId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (existing().nameCustomized == false || (incoming().nameCustomized == true && incoming().playerName == existing().playerName)) &&
+        (
+          // Action: One-time permanent callsign customization
+          (!existing().nameCustomized &&
+            incoming().nameCustomized &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['playerName', 'nameCustomized', 'updatedAt'])) ||
+          // Action: Update profile metadata & linked specific game IDs
+          (incoming().playerName == existing().playerName &&
+            incoming().nameCustomized == existing().nameCustomized &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['bio', 'region', 'favoriteMode', 'specificGameIds', 'linkedProviders', 'email', 'updatedAt'])) ||
+          // Action: Sync progression, stats & full state
+          (incoming().diff(existing()).affectedKeys().hasOnly(['playerName', 'nameCustomized', 'bio', 'region', 'favoriteMode', 'specificGameIds', 'linkedProviders', 'email', 'stats', 'progressionData', 'updatedAt']))
+        );
+
+      allow delete: if isSignedIn() &&
+        isVerifiedUser() &&
+        isValidId(userId) &&
+        request.auth.uid == userId;
+    }
+
+    // Public non-PII Player ID cards for lookup by exact 9-digit Player ID
+    match /publicProfiles/{gameId} {
+      allow get: if isSignedIn() && isValidGameId(gameId);
+      allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+        isVerifiedUser() &&
+        isValidGameId(gameId) &&
+        isValidPublicProfile(incoming()) &&
+        incoming().gameId == gameId &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/profiles/$(request.auth.uid));
+
+      allow update: if isSignedIn() &&
+        isVerifiedUser() &&
+        isValidGameId(gameId) &&
+        isValidPublicProfile(incoming()) &&
+        existing().ownerUid == request.auth.uid &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().gameId == existing().gameId &&
+        incoming().updatedAt == request.time &&
+        (existing().nameCustomized == false || (incoming().nameCustomized == true && incoming().playerName == existing().playerName)) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'playerName', 'nameCustomized', 'bio', 'region',
+          'selectedClass', 'level', 'mmr', 'totalWins',
+          'totalKills', 'totalMatches', 'specificGameIds', 'updatedAt'
+        ]);
+
+      allow delete: if isSignedIn() &&
+        isVerifiedUser() &&
+        isValidGameId(gameId) &&
+        existing().ownerUid == request.auth.uid;
+    }
+
+    // Friend requests keyed by {fromUid}__{toUid}
+    match /friendRequests/{requestId} {
+      allow get: if isSignedIn() &&
+        isValidPairId(requestId) &&
+        ((resource == null && request.auth.uid in requestId.split('__')) ||
+         (resource != null && (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid)));
+
+      allow list: if isSignedIn() &&
+        (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+        isVerifiedUser() &&
+        isValidPairId(requestId) &&
+        isValidFriendRequest(incoming()) &&
+        incoming().requestId == requestId &&
+        incoming().fromUid == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/publicProfiles/$(incoming().toGameId)) &&
+        get(/databases/$(database)/documents/publicProfiles/$(incoming().toGameId)).data.ownerUid == incoming().toUid;
+
+      allow update: if isSignedIn() &&
+        isVerifiedUser() &&
+        isValidPairId(requestId) &&
+        isValidFriendRequest(incoming()) &&
+        existing().status == 'pending' &&
+        existing().toUid == request.auth.uid &&
+        incoming().requestId == existing().requestId &&
+        incoming().fromUid == existing().fromUid &&
+        incoming().toUid == existing().toUid &&
+        incoming().fromGameId == existing().fromGameId &&
+        incoming().toGameId == existing().toGameId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().status in ['accepted', 'declined'] &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isSignedIn() &&
+        isVerifiedUser() &&
+        isValidPairId(requestId) &&
+        (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+    }
+
+    // Confirmed bidirectional friendships keyed by {minUid}__{maxUid}
+    match /friendships/{pairId} {
+      allow get: if isSignedIn() &&
+        isValidPairId(pairId) &&
+        ((resource == null && request.auth.uid in pairId.split('__')) ||
+         (resource != null && (request.auth.uid == existing().users[0] || request.auth.uid == existing().users[1])));
+
+      allow list: if isSignedIn() &&
+        (request.auth.uid in resource.data.users);
+
+      allow create: if isSignedIn() &&
+        isVerifiedUser() &&
+        isValidPairId(pairId) &&
+        isValidFriendship(incoming()) &&
+        incoming().pairId == pairId &&
+        (request.auth.uid == incoming().users[0] || request.auth.uid == incoming().users[1]) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        getAfter(/databases/$(database)/documents/friendRequests/$(incoming().requestId)).data.status == 'accepted' &&
+        getAfter(/databases/$(database)/documents/friendRequests/$(incoming().requestId)).data.toUid == request.auth.uid &&
+        (
+          (getAfter(/databases/$(database)/documents/friendRequests/$(incoming().requestId)).data.fromUid == incoming().users[0] &&
+           getAfter(/databases/$(database)/documents/friendRequests/$(incoming().requestId)).data.toUid == incoming().users[1]) ||
+          (getAfter(/databases/$(database)/documents/friendRequests/$(incoming().requestId)).data.fromUid == incoming().users[1] &&
+           getAfter(/databases/$(database)/documents/friendRequests/$(incoming().requestId)).data.toUid == incoming().users[0])
+        );
+
+      allow update: if isSignedIn() &&
+        isVerifiedUser() &&
+        isValidPairId(pairId) &&
+        isValidFriendship(incoming()) &&
+        (request.auth.uid == existing().users[0] || request.auth.uid == existing().users[1]) &&
+        incoming().pairId == existing().pairId &&
+        incoming().users == existing().users &&
+        incoming().requestId == existing().requestId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (request.auth.uid == existing().users[0] &&
+            incoming().userB == existing().userB &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['userA', 'updatedAt'])) ||
+          (request.auth.uid == existing().users[1] &&
+            incoming().userA == existing().userA &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['userB', 'updatedAt']))
+        );
+
+      allow delete: if isSignedIn() &&
+        isVerifiedUser() &&
+        isValidPairId(pairId) &&
+        (request.auth.uid == existing().users[0] || request.auth.uid == existing().users[1]);
+    }
+  }
+}

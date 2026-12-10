@@ -1,0 +1,335 @@
+{
+  "entities": {
+    "PlayerProfilePrivate": {
+      "title": "PlayerProfilePrivate",
+      "description": "Authenticated player profile, account linking metadata, specific game IDs, and synced progression state.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "gameId": {
+          "type": "string",
+          "minLength": 9,
+          "maxLength": 9,
+          "pattern": "^[0-9]{9}$"
+        },
+        "playerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 20,
+          "pattern": "^[a-zA-Z0-9 _\\-]+$"
+        },
+        "nameCustomized": {
+          "type": "boolean"
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "region": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9 _\\-]+$"
+        },
+        "favoriteMode": {
+          "type": "string",
+          "maxLength": 24,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "specificGameIds": {
+          "type": "object",
+          "description": "Mode-specific and linked external game IDs (tdmId, royaleId, competitiveId, externalId, squadTag)."
+        },
+        "linkedProviders": {
+          "type": "array",
+          "description": "Linked sign-in providers (bounded to <= 4 strings)."
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "stats": {
+          "type": "object",
+          "description": "Numeric summary stats (level, xp, coins, mmr, seasonXp, totalWins, totalKills, totalMatches, totalDamage, totalDestroyedObjects, loginStreak)."
+        },
+        "progressionData": {
+          "type": "object",
+          "description": "Serialized progression unlocks, customization, missions, achievements, and privacy preferences."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "gameId",
+        "playerName",
+        "nameCustomized",
+        "bio",
+        "region",
+        "favoriteMode",
+        "specificGameIds",
+        "linkedProviders",
+        "stats",
+        "progressionData",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PublicPlayerProfile": {
+      "title": "PublicPlayerProfile",
+      "description": "Public non-PII player profile card keyed by 9-digit Player ID for ID lookup and friend discovery.",
+      "type": "object",
+      "properties": {
+        "gameId": {
+          "type": "string",
+          "minLength": 9,
+          "maxLength": 9,
+          "pattern": "^[0-9]{9}$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "playerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 20,
+          "pattern": "^[a-zA-Z0-9 _\\-]+$"
+        },
+        "nameCustomized": {
+          "type": "boolean"
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "region": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9 _\\-]+$"
+        },
+        "selectedClass": {
+          "type": "string",
+          "enum": ["shadow", "titan", "blaze", "medic"]
+        },
+        "level": {
+          "type": "number"
+        },
+        "mmr": {
+          "type": "number"
+        },
+        "totalWins": {
+          "type": "number"
+        },
+        "totalKills": {
+          "type": "number"
+        },
+        "totalMatches": {
+          "type": "number"
+        },
+        "specificGameIds": {
+          "type": "object",
+          "description": "Public mode-specific and linked external game IDs (tdmId, royaleId, competitiveId, externalId, squadTag)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "gameId",
+        "ownerUid",
+        "playerName",
+        "nameCustomized",
+        "bio",
+        "region",
+        "selectedClass",
+        "level",
+        "mmr",
+        "totalWins",
+        "totalKills",
+        "totalMatches",
+        "specificGameIds",
+        "updatedAt"
+      ]
+    },
+    "FriendRequest": {
+      "title": "FriendRequest",
+      "description": "Friend invitation sent from one player to another using their 9-digit Player ID.",
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 14,
+          "maxLength": 260,
+          "pattern": "^[a-zA-Z0-9_\\-]+__[a-zA-Z0-9_\\-]+$"
+        },
+        "fromUid": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fromGameId": {
+          "type": "string",
+          "minLength": 9,
+          "maxLength": 9,
+          "pattern": "^[0-9]{9}$"
+        },
+        "fromName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 20,
+          "pattern": "^[a-zA-Z0-9 _\\-]+$"
+        },
+        "fromLevel": {
+          "type": "number"
+        },
+        "fromMmr": {
+          "type": "number"
+        },
+        "fromClass": {
+          "type": "string",
+          "enum": ["shadow", "titan", "blaze", "medic"]
+        },
+        "fromRegion": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9 _\\-]+$"
+        },
+        "toUid": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "toGameId": {
+          "type": "string",
+          "minLength": 9,
+          "maxLength": 9,
+          "pattern": "^[0-9]{9}$"
+        },
+        "toName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 20,
+          "pattern": "^[a-zA-Z0-9 _\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted", "declined"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "requestId",
+        "fromUid",
+        "fromGameId",
+        "fromName",
+        "fromLevel",
+        "fromMmr",
+        "fromClass",
+        "fromRegion",
+        "toUid",
+        "toGameId",
+        "toName",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Friendship": {
+      "title": "Friendship",
+      "description": "Bidirectional confirmed friendship edge keyed by lexicographically sorted user pair ID.",
+      "type": "object",
+      "properties": {
+        "pairId": {
+          "type": "string",
+          "minLength": 14,
+          "maxLength": 260,
+          "pattern": "^[a-zA-Z0-9_\\-]+__[a-zA-Z0-9_\\-]+$"
+        },
+        "users": {
+          "type": "array",
+          "description": "Sorted 2-element array [uidA, uidB]."
+        },
+        "userA": {
+          "type": "object",
+          "description": "Public card snapshot for users[0]."
+        },
+        "userB": {
+          "type": "object",
+          "description": "Public card snapshot for users[1]."
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 14,
+          "maxLength": 260,
+          "pattern": "^[a-zA-Z0-9_\\-]+__[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "pairId",
+        "users",
+        "userA",
+        "userB",
+        "requestId",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/profiles/{userId}": {
+      "schema": {
+        "$ref": "#/entities/PlayerProfilePrivate"
+      },
+      "description": "Owner-private profile, linked provider info, specific game IDs, and full progression state."
+    },
+    "/publicProfiles/{gameId}": {
+      "schema": {
+        "$ref": "#/entities/PublicPlayerProfile"
+      },
+      "description": "Public non-PII player profile card indexed by immutable 9-digit Player ID."
+    },
+    "/friendRequests/{requestId}": {
+      "schema": {
+        "$ref": "#/entities/FriendRequest"
+      },
+      "description": "Friend requests keyed deterministically as {fromUid}__{toUid}."
+    },
+    "/friendships/{pairId}": {
+      "schema": {
+        "$ref": "#/entities/Friendship"
+      },
+      "description": "Confirmed friendships keyed deterministically as {minUid}__{maxUid}."
+    }
+  }
+}
