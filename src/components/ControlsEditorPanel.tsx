@@ -39,6 +39,7 @@ const KEY_LABELS: { key: keyof KeyBindings; label: string }[] = [
   { key: 'ultimate', label: 'Super Power' },
   { key: 'scope', label: 'Scope Zoom (Aim)' },
   { key: 'camera', label: 'Switch Camera View' },
+  { key: 'crouch', label: 'Crouch (Steady Aim)' },
   { key: 'emote', label: 'Play Emote' },
 ];
 
@@ -60,6 +61,7 @@ const TOUCH_ITEMS: {
   { id: 'camera', label: 'VIEW', colorClass: 'bg-slate-900/85 border-cyan-400 text-cyan-300' },
   { id: 'swap', label: 'SWAP', colorClass: 'bg-slate-900/85 border-cyan-400 text-cyan-200' },
   { id: 'reload', label: 'RELOAD', colorClass: 'bg-slate-900/85 border-amber-400 text-amber-200' },
+  { id: 'crouch', label: 'CROUCH', colorClass: 'bg-emerald-700/80 border-emerald-300 text-white' },
   { id: 'grenade', label: 'FRAG', colorClass: 'bg-slate-900/85 border-orange-400 text-orange-200' },
 ];
 
@@ -102,6 +104,7 @@ const HUD_PRESETS: HudPresetDef[] = [
       camera: { x: 93, y: 24 },
       swap: { x: 24, y: 85 },
       reload: { x: 67, y: 84 },
+      crouch: { x: 85, y: 88 },
       grenade: { x: 23, y: 68 },
     },
   },
@@ -131,6 +134,7 @@ const HUD_PRESETS: HudPresetDef[] = [
       camera: { x: 94, y: 26 },
       swap: { x: 22, y: 86 },
       reload: { x: 70, y: 86 },
+      crouch: { x: 86, y: 90 },
       grenade: { x: 21, y: 70 },
     },
   },

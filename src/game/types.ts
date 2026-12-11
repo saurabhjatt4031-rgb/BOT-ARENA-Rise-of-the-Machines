@@ -1,10 +1,15 @@
 export type RobotClassId = 'shadow' | 'titan' | 'blaze' | 'medic';
 
 export type MapId =
+  | 'iron_dome'
+  | 'bermuda_factory'
+  | 'desert_ruins'
+  | 'hangar_07'
+  | 'neon_city'
+  | 'shipyard'
   | 'sky_island'
   | 'cyber_lab'
   | 'kitchen_chaos'
-  | 'neon_city'
   | 'toxic_jungle'
   | 'space_station'
   | 'toy_factory'
@@ -96,7 +101,7 @@ export interface MapConfig {
   id: MapId;
   name: string;
   subtitle: string;
-  region: 'Battle Royale' | 'Sci-Fi' | 'Miniature' | 'India';
+  region: 'TDM Arenas' | 'Battle Royale' | 'Sci-Fi' | 'Miniature' | 'India';
   description: string;
   gravity: number;
   ambientSky: string;
@@ -258,6 +263,12 @@ export interface HudSnapshot {
   connectedHumans: number;
   isScoped: boolean;
   scopeZoom: number;
+  spawnProtection: number;
+  isCrouching: boolean;
+  teamRank: number;
+  teamSize: number;
+  overallRank: number;
+  tdmDurationSeconds: number;
 }
 
 export interface MatchResult {
@@ -354,6 +365,7 @@ export type TouchControlId =
   | 'skill'
   | 'dash'
   | 'fly'
+  | 'crouch'
   | 'ult'
   | 'camera'
   | 'swap'
@@ -371,6 +383,7 @@ export interface KeyBindings {
   left: string;
   right: string;
   jump: string;
+  crouch: string;
   dash: string;
   ability: string;
   ultimate: string;
@@ -475,6 +488,7 @@ export interface MultiplayerRoomState {
   mode: GameModeId;
   map: MapId;
   brCount?: 50 | 100;
+  tdmDurationMinutes?: 5 | 7 | 10;
   region?: string;
   avgMmr?: number;
   countdownSeconds?: number | null;
@@ -492,6 +506,7 @@ export interface PublicLobbyListing {
   mode: GameModeId;
   map: MapId;
   brCount: 50 | 100;
+  tdmDurationMinutes?: 5 | 7 | 10;
   region: string;
   avgMmr: number;
   players: number;

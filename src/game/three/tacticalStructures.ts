@@ -844,3 +844,231 @@ export function buildShippingContainer(
   parent.add(g);
   return g;
 }
+
+/**
+ * Large enterable Tactical Warehouse / Industrial Depot Hall:
+ * - Wide front & rear vehicle/robot entry gates (3.8m) + side flank doorways
+ * - Interior structural columns, crate cover, and glowing overhead skylight beam
+ * - Exterior staircase climbing to the walkable roof deck with perimeter parapet cover
+ */
+export function buildWarehouseHall(
+  parent: THREE.Group,
+  colliders: ArenaBoxCollider[],
+  kit: TacticalMaterialKit,
+  opts: {
+    x: number;
+    baseY?: number;
+    z: number;
+    quarterTurns?: 0 | 1 | 2 | 3;
+    width?: number;
+    depth?: number;
+    wallMat?: THREE.Material;
+    trimMat?: THREE.Material;
+    roofMat?: THREE.Material;
+  }
+) {
+  const {
+    x,
+    baseY = 0,
+    z,
+    quarterTurns = 0,
+    width = 11.4,
+    depth = 8.8,
+    wallMat = kit.concreteWall,
+    trimMat = kit.concreteTrim,
+    roofMat = kit.roofMetal,
+  } = opts;
+
+  const g = new THREE.Group();
+  const halfW = width / 2;
+  const halfD = depth / 2;
+  const t = 0.56;
+  const deckY = 4.05;
+  const gateW = 3.8;
+  const frontSegW = Math.max(1.5, (width - gateW) / 2);
+
+  // Foundation slab
+  addAlignedBox(g, colliders, x, baseY, z, quarterTurns, 0, 0, 0, width + 0.5, 0.24, depth + 0.5, kit.darkSteel, true, false);
+
+  // Front & back walls with wide 3.8m entry bays + lintels
+  for (const sz of [-halfD + t / 2, halfD - t / 2]) {
+    for (const dirX of [-1, 1]) {
+      const cx = dirX * (gateW / 2 + frontSegW / 2);
+      addAlignedBox(g, colliders, x, baseY, z, quarterTurns, cx, 0.24, sz, frontSegW, deckY - 0.24, t, wallMat);
+    }
+    addAlignedBox(g, colliders, x, baseY, z, quarterTurns, 0, 3.05, sz, gateW, deckY - 3.05, t, trimMat);
+  }
+
+  // Side walls with 2.8m side doorway on -X and peek window on +X
+  const sideGateW = 2.8;
+  const sideSegD = Math.max(1.4, (depth - sideGateW) / 2);
+  for (const dirZ of [-1, 1]) {
+    const cz = dirZ * (sideGateW / 2 + sideSegD / 2);
+    addAlignedBox(g, colliders, x, baseY, z, quarterTurns, -halfW + t / 2, 0.24, cz, t, deckY - 0.24, sideSegD, wallMat);
+    addAlignedBox(g, colliders, x, baseY, z, quarterTurns, halfW - t / 2, 0.24, cz, t, deckY - 0.24, sideSegD, wallMat);
+  }
+  addAlignedBox(g, colliders, x, baseY, z, quarterTurns, -halfW + t / 2, 2.95, 0, t, deckY - 2.95, sideGateW, trimMat);
+  addAlignedBox(g, colliders, x, baseY, z, quarterTurns, halfW - t / 2, 0.24, 0, t, 1.05, sideGateW, trimMat);
+  addAlignedBox(g, colliders, x, baseY, z, quarterTurns, halfW - t / 2, 2.85, 0, t, deckY - 2.85, sideGateW, wallMat);
+
+  // Interior tactical cover blocks
+  addAlignedBox(g, colliders, x, baseY, z, quarterTurns, -2.0, 0.24, -1.2, 1.35, 1.35, 1.35, kit.sandbag);
+  addAlignedBox(g, colliders, x, baseY, z, quarterTurns, 2.0, 0.24, 1.2, 1.35, 1.35, 1.35, kit.jerseyConcrete);
+
+  // Walkable rooftop slab + glowing skylight ridge
+  addAlignedBox(g, colliders, x, baseY, z, quarterTurns, 0, deckY - 0.36, 0, width + 0.6, 0.36, depth + 0.6, roofMat);
+  addAlignedBox(g, colliders, x, baseY, z, quarterTurns, 0, deckY, 0, 2.6, 0.34, 4.4, kit.darkSteel);
+  addAlignedBox(g, colliders, x, baseY, z, quarterTurns, 0, deckY + 0.34, 0, 1.8, 0.12, 3.6, kit.accentGlow, false, false);
+
+  // Exterior stairs on +X side climbing to roof landing
+  const stairW = 2.3;
+  const stairLx = halfW + stairW / 2 + 0.3;
+  addAlignedBox(g, colliders, x, baseY, z, quarterTurns, stairLx, deckY - 0.36, halfD - 1.2, stairW + 0.4, 0.36, 2.4, kit.darkSteel);
+  addWalkableStairs(g, colliders, {
+    x,
+    baseY,
+    z,
+    quarterTurns,
+    lx: stairLx,
+    lzStart: -halfD + 0.3,
+    runLength: depth - 2.7,
+    width: stairW,
+    yStart: 0.24,
+    yEnd: deckY,
+    stepMat: kit.darkSteel,
+    railMat: trimMat,
+    accentMat: kit.accentGlow,
+  });
+
+  // Low roof parapet walls (leaving +X stair landing open)
+  const paraH = 0.96;
+  addAlignedBox(g, colliders, x, baseY, z, quarterTurns, 0, deckY, -halfD + 0.2, width, paraH, 0.36, trimMat);
+  addAlignedBox(g, colliders, x, baseY, z, quarterTurns, 0, deckY, halfD - 0.2, width, paraH, 0.36, trimMat);
+  addAlignedBox(g, colliders, x, baseY, z, quarterTurns, -halfW + 0.2, deckY, 0, 0.36, paraH, depth - 0.6, trimMat);
+  addAlignedBox(g, colliders, x, baseY, z, quarterTurns, halfW - 0.2, deckY, -1.6, 0.36, paraH, depth - 3.8, trimMat);
+
+  parent.add(g);
+  return g;
+}
+
+/**
+ * Reinforced Two-Tier Command & Sniper Building:
+ * - Ground floor lobby with 4-way corner pillars and open tactical arches
+ * - Exterior walkable staircase up to 2nd floor armored sniper deck + overhead canopy roof
+ */
+export function buildCornerCommandBuilding(
+  parent: THREE.Group,
+  colliders: ArenaBoxCollider[],
+  kit: TacticalMaterialKit,
+  opts: {
+    x: number;
+    baseY?: number;
+    z: number;
+    quarterTurns?: 0 | 1 | 2 | 3;
+    size?: number;
+    wallMat?: THREE.Material;
+    trimMat?: THREE.Material;
+  }
+) {
+  const {
+    x,
+    baseY = 0,
+    z,
+    quarterTurns = 0,
+    size = 8.6,
+    wallMat = kit.concreteWall,
+    trimMat = kit.concreteTrim,
+  } = opts;
+
+  const g = new THREE.Group();
+  const half = size / 2;
+  const floor2Y = 3.55;
+  const roofY = 6.75;
+  const cornerLen = 2.4;
+
+  // Base foundation
+  addAlignedBox(g, colliders, x, baseY, z, quarterTurns, 0, 0, 0, size + 0.4, 0.22, size + 0.4, kit.darkSteel, true, false);
+
+  // Four reinforced L-corner walls leaving wide 3.4m entrances on all 4 sides
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      addAlignedBox(
+        g,
+        colliders,
+        x,
+        baseY,
+        z,
+        quarterTurns,
+        sx * (half - cornerLen / 2),
+        0.22,
+        sz * (half - 0.28),
+        cornerLen,
+        floor2Y - 0.22,
+        0.56,
+        wallMat
+      );
+      addAlignedBox(
+        g,
+        colliders,
+        x,
+        baseY,
+        z,
+        quarterTurns,
+        sx * (half - 0.28),
+        0.22,
+        sz * (half - cornerLen / 2),
+        0.56,
+        floor2Y - 0.22,
+        cornerLen,
+        wallMat
+      );
+    }
+  }
+
+  // Interior center bunker block
+  addAlignedBox(g, colliders, x, baseY, z, quarterTurns, 0, 0.22, 0, 1.8, 1.3, 1.8, kit.sandbag);
+
+  // 2nd Floor Observation Deck
+  addAlignedBox(g, colliders, x, baseY, z, quarterTurns, 0, floor2Y - 0.34, 0, size + 0.5, 0.34, size + 0.5, kit.roofMetal);
+
+  // Exterior stairs on +X climbing to 2nd floor landing
+  const stairW = 2.2;
+  const stairLx = half + stairW / 2 + 0.28;
+  addAlignedBox(g, colliders, x, baseY, z, quarterTurns, stairLx, floor2Y - 0.34, half - 1.15, stairW + 0.4, 0.34, 2.3, kit.darkSteel);
+  addWalkableStairs(g, colliders, {
+    x,
+    baseY,
+    z,
+    quarterTurns,
+    lx: stairLx,
+    lzStart: -half + 0.3,
+    runLength: size - 2.6,
+    width: stairW,
+    yStart: 0.22,
+    yEnd: floor2Y,
+    stepMat: kit.darkSteel,
+    railMat: trimMat,
+    accentMat: kit.accentGlow,
+  });
+
+  // 2nd floor waist-high parapets + corner pillars supporting command roof canopy
+  const paraH = 1.02;
+  addAlignedBox(g, colliders, x, baseY, z, quarterTurns, 0, floor2Y, -half + 0.2, size, paraH, 0.36, trimMat);
+  addAlignedBox(g, colliders, x, baseY, z, quarterTurns, 0, floor2Y, half - 0.2, size, paraH, 0.36, trimMat);
+  addAlignedBox(g, colliders, x, baseY, z, quarterTurns, -half + 0.2, floor2Y, 0, 0.36, paraH, size - 0.6, trimMat);
+  addAlignedBox(g, colliders, x, baseY, z, quarterTurns, half - 0.2, floor2Y, -1.4, 0.36, paraH, size - 3.4, trimMat);
+
+  for (const sx of [-half + 0.45, half - 0.45]) {
+    for (const sz of [-half + 0.45, half - 0.45]) {
+      addAlignedBox(g, colliders, x, baseY, z, quarterTurns, sx, floor2Y, sz, 0.52, roofY - floor2Y, 0.52, kit.darkSteel);
+    }
+  }
+
+  // Command roof canopy + glowing rooftop comms beacon
+  addAlignedBox(g, colliders, x, baseY, z, quarterTurns, 0, roofY, 0, size + 0.6, 0.36, size + 0.6, trimMat);
+  addAlignedBox(g, colliders, x, baseY, z, quarterTurns, 0, roofY + 0.36, 0, 1.5, 0.55, 1.5, kit.darkSteel);
+  addAlignedBox(g, colliders, x, baseY, z, quarterTurns, 0, roofY + 0.91, 0, 0.25, 1.5, 0.25, kit.accentGlow, false, false);
+
+  parent.add(g);
+  return g;
+}

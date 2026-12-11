@@ -81,8 +81,9 @@ export function MultiplayerPanel({
 }: MultiplayerPanelProps) {
   const [joinCode, setJoinCode] = useState('');
   const [selectedMode, setSelectedMode] = useState<GameModeId>('4v4');
-  const [selectedMap, setSelectedMap] = useState<MapId>('cyber_lab');
+  const [selectedMap, setSelectedMap] = useState<MapId>('iron_dome');
   const [brCount, setBrCount] = useState<50 | 100>(100);
+  const [tdmDurationMinutes, setTdmDurationMinutes] = useState<5 | 7 | 10>(7);
   const [fillWithBots, setFillWithBots] = useState(true);
   const [botDiff, setBotDiff] = useState<AIDifficulty>('normal');
   const [copied, setCopied] = useState(false);
@@ -125,6 +126,7 @@ export function MultiplayerPanel({
       mode: selectedMode,
       map: selectedMap,
       brCount,
+      tdmDurationMinutes,
       fillWithBots,
       botDifficulty: botDiff,
       destructibleParts: progression.destructiblePartsEnabled,
@@ -145,6 +147,7 @@ export function MultiplayerPanel({
       mode: selectedMode,
       map: selectedMap,
       brCount,
+      tdmDurationMinutes,
     });
   };
 
@@ -364,6 +367,35 @@ export function MultiplayerPanel({
               </select>
             </div>
           </div>
+
+          {room.mode === '4v4' && (
+            <div className="bg-slate-900/90 border border-amber-500/40 rounded-lg px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-slate-300">
+                <strong className="text-amber-300">4v4 Team Deathmatch:</strong>{' '}
+                Blue vs Red · First to <strong className="text-white">40 Kills</strong> · Auto-fill with AI bots if under 8 players.
+              </div>
+              <div className="flex items-center gap-2">
+                {([5, 7, 10] as const).map((mins) => (
+                  <button
+                    key={mins}
+                    type="button"
+                    disabled={!isHost}
+                    onClick={() => {
+                      soundEngine.playUiClick();
+                      multiplayerClient.updateSettings({ tdmDurationMinutes: mins });
+                    }}
+                    className={`px-3 py-1 rounded-md text-xs font-bold disabled:opacity-60 ${
+                      (room.tdmDurationMinutes ?? 7) === mins
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'bg-slate-800 border border-slate-700 text-slate-300'
+                    }`}
+                  >
+                    {mins} Min
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {room.mode === 'royale' && (
             <div className="bg-slate-900/90 border border-cyan-500/40 rounded-lg px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
@@ -764,6 +796,31 @@ export function MultiplayerPanel({
             </select>
           </div>
         </div>
+
+        {selectedMode === '4v4' && (
+          <div className="flex items-center justify-between gap-2 bg-slate-900/90 border border-amber-500/40 rounded-lg px-3.5 py-2">
+            <span className="text-xs font-semibold text-amber-300">TDM Duration (First to 40 Kills)</span>
+            <div className="flex items-center gap-2">
+              {([5, 7, 10] as const).map((mins) => (
+                <button
+                  key={mins}
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playUiClick();
+                    setTdmDurationMinutes(mins);
+                  }}
+                  className={`px-3 py-1 rounded-md text-xs font-bold ${
+                    tdmDurationMinutes === mins
+                      ? 'bg-amber-500 text-slate-950'
+                      : 'bg-slate-800 border border-slate-700 text-slate-300'
+                  }`}
+                >
+                  {mins} Min
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {selectedMode === 'royale' && (
           <div className="flex items-center justify-between gap-2 bg-slate-900/90 border border-cyan-500/40 rounded-lg px-3.5 py-2">

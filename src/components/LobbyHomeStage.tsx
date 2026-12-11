@@ -33,6 +33,7 @@ import {
   ARENA_MAPS,
   GAME_MODE_LIST,
   GAME_MODES,
+  TDM_MAP_IDS,
   getRankForMmr,
   ROBOT_CLASS_LIST,
   ROBOT_CLASSES,
@@ -85,6 +86,7 @@ interface LobbyHomeStageProps {
   selectedMode: GameModeId;
   selectedMap: MapId;
   brCount: 50 | 100;
+  tdmDurationMinutes: 5 | 7 | 10;
   difficulty: AIDifficulty;
   showRankInLobby: boolean;
   totalRewardsReady: number;
@@ -100,6 +102,7 @@ interface LobbyHomeStageProps {
   onSelectMode: (mode: GameModeId) => void;
   onSelectMap: (map: MapId) => void;
   onSelectBrCount: (count: 50 | 100) => void;
+  onSelectTdmDuration: (mins: 5 | 7 | 10) => void;
   onSelectDifficulty: (diff: AIDifficulty) => void;
   onToggleDestructibleParts: () => void;
   onSelectClass: (id: RobotClassId) => void;
@@ -121,6 +124,7 @@ export function LobbyHomeStage({
   selectedMode,
   selectedMap,
   brCount,
+  tdmDurationMinutes,
   difficulty,
   showRankInLobby,
   totalRewardsReady,
@@ -136,6 +140,7 @@ export function LobbyHomeStage({
   onSelectMode,
   onSelectMap,
   onSelectBrCount,
+  onSelectTdmDuration,
   onSelectDifficulty,
   onToggleDestructibleParts,
   onSelectClass,
@@ -433,7 +438,25 @@ export function LobbyHomeStage({
       <div className="pointer-events-none relative z-20 flex-1 min-h-0 px-2 sm:px-4 py-1 flex items-center justify-between gap-2">
         {/* LEFT RAIL: Crystal-Clear Actions + Active Robot Power Summary */}
         <aside className="pointer-events-auto flex flex-col gap-1.5 w-32 sm:w-40 lg:w-48 max-h-full justify-center">
-          {/* Quick Mode Highlight Banner */}
+          {/* Quick Mode Highlight Banners */}
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playUiClick();
+              onSelectMode('4v4');
+              if (!TDM_MAP_IDS.includes(selectedMap)) onSelectMap('iron_dome');
+              setModePickerOpen(true);
+            }}
+            className="tactical-chamfer-sm text-left border border-amber-400/70 bg-gradient-to-r from-[#26180B]/95 to-[#0D1322]/95 hover:border-amber-300 transition-colors px-2.5 py-1.5"
+          >
+            <div className="text-[9px] sm:text-[10px] font-extrabold tracking-wider text-amber-400 uppercase leading-tight truncate">
+              4v4 Team Deathmatch
+            </div>
+            <div className="font-display font-bold text-xs sm:text-sm text-white truncate">
+              First to 40 · {tdmDurationMinutes}m
+            </div>
+          </button>
+
           <button
             type="button"
             onClick={() => {
@@ -849,6 +872,7 @@ export function LobbyHomeStage({
                     <div><strong className="text-amber-300">Left Click</strong> — Shoot</div>
                     <div><strong className="text-amber-300">Right Click</strong> — Power Shot</div>
                     <div><strong className="text-sky-300">{formatKeyCodeLabel(kb.scope || 'KeyV')} / MMB</strong> — Zoom Scope</div>
+                    <div><strong className="text-emerald-300">{formatKeyCodeLabel(kb.crouch || 'KeyZ')} / Ctrl</strong> — Crouch Cover</div>
                     <div><strong className="text-white">{formatKeyCodeLabel(kb.jump)}</strong> — Jump</div>
                     <div><strong className="text-cyan-300">{formatKeyCodeLabel(kb.ability)}</strong> — Bot Skill</div>
                     <div><strong className="text-orange-300">{formatKeyCodeLabel(kb.ultimate)}</strong> — Super Power</div>
@@ -867,7 +891,7 @@ export function LobbyHomeStage({
                     <div><strong className="text-white">Swipe Open Screen</strong> — Look Around &amp; Aim</div>
                     <div><strong className="text-amber-300">Hold &amp; Drag FIRE</strong> — Shoot &amp; Track Targets</div>
                     <div><strong className="text-sky-300">SCOPE</strong> — Toggle Zoom Crosshair</div>
-                    <div><strong className="text-white">JUMP / DASH / POWER</strong> — Jump, Boost, Heavy Shot</div>
+                    <div><strong className="text-emerald-300">CROUCH / JUMP / DASH</strong> — Cover, Jump &amp; Boost</div>
                     <div><strong className="text-cyan-300">SKILL / SUPER</strong> — Trigger Robot Abilities</div>
                   </div>
                 </div>
@@ -950,6 +974,33 @@ export function LobbyHomeStage({
                   ))}
                 </div>
 
+                {selectedMode === '4v4' && (
+                  <div className="bg-[#0B0E14] border border-amber-500/40 rounded-lg p-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-bold text-amber-300">
+                      TDM Match Duration (First to 40 Kills · 60s Tie Overtime)
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {([5, 7, 10] as const).map((mins) => (
+                        <button
+                          key={mins}
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playUiClick();
+                            onSelectTdmDuration(mins);
+                          }}
+                          className={`px-3 py-1 rounded text-xs font-bold ${
+                            tdmDurationMinutes === mins
+                              ? 'bg-amber-500 text-slate-950'
+                              : 'bg-slate-900 border border-slate-700 text-slate-300'
+                          }`}
+                        >
+                          {mins} Min
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {selectedMode === 'royale' && (
                   <div className="bg-[#0B0E14] border border-cyan-500/40 rounded-lg p-2.5 flex flex-wrap items-center justify-between gap-2">
                     <div className="text-xs font-bold text-cyan-300">
@@ -977,6 +1028,38 @@ export function LobbyHomeStage({
                   </div>
                 )}
               </div>
+
+              {(selectedMode === '4v4' || selectedMode === '2v2' || selectedMode === '1v1') && (
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-bold text-cyan-300 uppercase tracking-wider">
+                    Featured TDM Maps (6 Balanced Arenas)
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+                    {TDM_MAP_IDS.map((mid) => {
+                      const mp = ARENA_MAPS[mid];
+                      const active = selectedMap === mid;
+                      return (
+                        <button
+                          key={mid}
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playUiClick();
+                            onSelectMap(mid);
+                          }}
+                          className={`p-2 rounded-lg border text-left transition-colors ${
+                            active
+                              ? 'bg-cyan-500/20 border-cyan-400 text-white'
+                              : 'bg-[#0B0E14] border-slate-800 text-slate-300 hover:border-slate-600'
+                          }`}
+                        >
+                          <div className="font-display font-bold text-xs truncate">{mp.name}</div>
+                          <div className="text-[10px] text-slate-400 truncate">{mp.subtitle}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1.5">

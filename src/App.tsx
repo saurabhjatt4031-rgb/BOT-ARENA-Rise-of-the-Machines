@@ -76,11 +76,12 @@ export default function App() {
 
   // Match setup state
   const [selectedMode, setSelectedMode] = useState<GameModeId>('4v4');
-  const [selectedMap, setSelectedMap] = useState<MapId>('cyber_lab');
+  const [selectedMap, setSelectedMap] = useState<MapId>('iron_dome');
   const [brCount, setBrCount] = useState<50 | 100>(100);
+  const [tdmDurationMinutes, setTdmDurationMinutes] = useState<5 | 7 | 10>(7);
   const [difficulty, setDifficulty] = useState<AIDifficulty>('normal');
   const [arenaRegionFilter, setArenaRegionFilter] = useState<
-    'All' | 'Battle Royale' | 'India' | 'Miniature' | 'Sci-Fi'
+    'All' | 'TDM Arenas' | 'Battle Royale' | 'India' | 'Miniature' | 'Sci-Fi'
   >('All');
   const [rewardToast, setRewardToast] = useState<string | null>(null);
   const [confirmResetSave, setConfirmResetSave] = useState(false);
@@ -335,6 +336,12 @@ export default function App() {
           prevRoomCodeRef.current = nextCode;
           setLobbyChat([]);
         }
+        if (room && pid) {
+          const meNow = room.players.find((p) => p.id === pid);
+          if (meNow) {
+            engineRef.current?.setHostClient(Boolean(meNow.isHost));
+          }
+        }
         setMpRoom(room);
         setMpPlayerId(pid);
       },
@@ -352,6 +359,7 @@ export default function App() {
           mode: room.mode,
           map: room.map,
           brCount: room.brCount ?? 100,
+          tdmDurationMinutes: room.tdmDurationMinutes ?? 7,
           playerClass: me ? me.robotClass : prog.selectedClass,
           playerName: getOnlineDisplayName(prog),
           customization: me?.customization || prog.customization[prog.selectedClass],
@@ -360,6 +368,7 @@ export default function App() {
           quality: prog.graphicsQuality,
           controls: prog.controls,
           isMultiplayer: true,
+          isHostClient: Boolean(me?.isHost),
           fillWithBots: room.fillWithBots,
           remotePlayers: safeRemotePlayers,
           localPlayerId: me?.id,
@@ -374,6 +383,24 @@ export default function App() {
       },
       onRemoteSkill: (pid, classId) => {
         engineRef.current?.applyRemoteSkill(pid, classId);
+      },
+      onMatchSync: (payload) => {
+        engineRef.current?.applyServerMatchSync(payload);
+      },
+      onMatchDamage: (payload) => {
+        engineRef.current?.applyServerDamage(payload);
+      },
+      onMatchKill: (payload) => {
+        engineRef.current?.applyServerKill(payload);
+      },
+      onMatchRespawn: (payload) => {
+        engineRef.current?.applyServerRespawn(payload);
+      },
+      onMatchPlayerLeft: (payload) => {
+        engineRef.current?.applyServerPlayerLeft(payload);
+      },
+      onMatchEnd: (payload) => {
+        engineRef.current?.applyServerMatchEnd(payload);
       },
     });
   }, [mpPlayerId, prog]);
@@ -590,6 +617,7 @@ export default function App() {
       mode,
       map,
       brCount,
+      tdmDurationMinutes,
       playerClass: prog.selectedClass,
       playerName: prog.playerName,
       customization: prog.customization[prog.selectedClass] ?? prog.customization.blaze,
@@ -717,6 +745,9 @@ export default function App() {
           onLocalSkillSend={
             activeMatch.isMultiplayer ? (c) => multiplayerClient.sendMatchSkill(c) : undefined
           }
+          onLocalHitReport={
+            activeMatch.isMultiplayer ? (h) => multiplayerClient.sendMatchHit(h) : undefined
+          }
         />
         {postResult && (
           <PostMatchModal
@@ -757,6 +788,7 @@ export default function App() {
           selectedMode={selectedMode}
           selectedMap={selectedMap}
           brCount={brCount}
+          tdmDurationMinutes={tdmDurationMinutes}
           difficulty={difficulty}
           showRankInLobby={showRankInLobby}
           totalRewardsReady={totalRewardsReady}
@@ -772,6 +804,7 @@ export default function App() {
           onSelectMode={setSelectedMode}
           onSelectMap={setSelectedMap}
           onSelectBrCount={setBrCount}
+          onSelectTdmDuration={setTdmDurationMinutes}
           onSelectDifficulty={setDifficulty}
           onToggleDestructibleParts={() =>
             updateProgression({
@@ -1177,14 +1210,14 @@ export default function App() {
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
                 <h2 className="font-display text-2xl font-bold text-white">
-                  Global & Indian 3D Battle Arenas
+                  TDM Battlegrounds &amp; Global Arenas
                 </h2>
                 <p className="text-sm text-slate-400 mt-1">
-                  Eleven distinct environments — including the massive 50/100-bot Skyfall Island, Agra Marble Courtyard, Jaipur Pink Palace, Varanasi Ghats, Cyber Lab, and Space Station.
+                  16 distinct playable environments — including 6 dedicated Team Deathmatch arenas (Iron Dome, Bermuda Factory, Desert Ruins, Hangar 07, Neon City, Shipyard) plus Skyfall Island, Agra, Jaipur, and Space Station.
                 </p>
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {(['All', 'Battle Royale', 'India', 'Miniature', 'Sci-Fi'] as const).map((region) => (
+                {(['All', 'TDM Arenas', 'Battle Royale', 'India', 'Miniature', 'Sci-Fi'] as const).map((region) => (
                   <button
                     key={region}
                     onClick={() => {

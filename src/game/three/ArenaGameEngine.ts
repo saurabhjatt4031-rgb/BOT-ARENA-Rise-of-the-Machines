@@ -169,6 +169,7 @@ interface ActorState {
   grenades: number;
   grenadeCooldown: number;
   isSprinting: boolean;
+  isCrouching: boolean;
   recoilBloom: number;
   spawnProtectionTimer: number;
   footstepTimer: number;
@@ -313,6 +314,7 @@ export interface EngineCallbacks {
     hp: number;
     shield: number;
     alive: boolean;
+    crouching?: boolean;
     invisible?: boolean;
     skillActive?: boolean;
     skillShieldHp?: number;
@@ -324,6 +326,14 @@ export interface EngineCallbacks {
     damage: number;
   }) => void;
   onLocalSkillSend?: (classId: RobotClassId) => void;
+  onLocalHitReport?: (payload: {
+    attackerId: string;
+    targetId: string;
+    damage: number;
+    isHeadshot: boolean;
+    weapon: string;
+    kind?: string;
+  }) => void;
 }
 
 export interface MatchLaunchConfig {
@@ -337,11 +347,13 @@ export interface MatchLaunchConfig {
   quality: 'low' | 'medium' | 'high';
   controls?: ControlsConfig;
   isMultiplayer: boolean;
+  isHostClient?: boolean;
   fillWithBots?: boolean;
   remotePlayers?: MultiplayerPlayer[];
   localPlayerId?: string;
   localTeam?: 'blue' | 'red';
   brCount?: 50 | 100;
+  tdmDurationMinutes?: 5 | 7 | 10;
 }
 
 const _vecA = new THREE.Vector3();
@@ -377,6 +389,7 @@ export class ArenaGameEngine {
   private disposed = false;
 
   // Match state
+  private initialDurationSeconds: number;
   private timeRemaining: number;
   private blueScore = 0;
   private redScore = 0;
@@ -392,9 +405,9 @@ export class ArenaGameEngine {
   private startZoneGroup!: THREE.Group;
   private blueSpawnGateGroup: THREE.Group | null = null;
   private redSpawnGateGroup: THREE.Group | null = null;
-  private readonly blueZoneCenter = new THREE.Vector3(-22, 0, 0);
-  private readonly redZoneCenter = new THREE.Vector3(22, 0, 0);
-  private readonly teamSpawnGateRadius = 7.8;
+  private blueZoneCenter = new THREE.Vector3(-22, 0, 0);
+  private redZoneCenter = new THREE.Vector3(22, 0, 0);
+  private teamSpawnGateRadius = 7.8;
   private statusBanner: string | null = null;
   private statusBannerTimer = 0;
   private crosshairHitTimer = 0;
@@ -476,9 +489,17 @@ export class ArenaGameEngine {
     const mapCfg = ARENA_MAPS[config.map];
     const modeCfg = GAME_MODES[config.mode];
     const isLargeMap = mapCfg.arenaRadius > 80;
+    const teamSpawnX = isLargeMap ? 24 : Math.max(24, mapCfg.arenaRadius - 14);
+    this.blueZoneCenter.set(-teamSpawnX, 0, 0);
+    this.redZoneCenter.set(teamSpawnX, 0, 0);
     this.isRoyaleMode = config.mode === 'royale';
     this.royaleTotal = config.mode === 'royale' ? (config.brCount ?? 100) : modeCfg.botCount + 1;
-    this.timeRemaining = modeCfg.durationSeconds;
+    const configuredDuration =
+      config.tdmDurationMinutes && (config.mode === '2v2' || config.mode === '4v4')
+        ? config.tdmDurationMinutes * 60
+        : modeCfg.durationSeconds;
+    this.initialDurationSeconds = configuredDuration;
+    this.timeRemaining = configuredDuration;
     this.zoneRadius = mapCfg.arenaRadius;
     this.isTeamPrepMode = modeCfg.teamBased && config.mode !== 'training';
     this.startZoneTimer = this.isRoyaleMode ? 0 : this.isTeamPrepMode ? 5.0 : 30.0;
@@ -488,14 +509,14 @@ export class ArenaGameEngine {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(mapCfg.ambientSky);
-    this.scene.fog = new THREE.FogExp2(mapCfg.fogColor, isLargeMap ? 0.0028 : 0.0085);
+    this.scene.fog = new THREE.FogExp2(mapCfg.fogColor, isLargeMap ? 0.0020 : 0.0048);
 
     this.camera = new THREE.PerspectiveCamera(
       68,
       (container.clientWidth || window.innerWidth) /
         (container.clientHeight || window.innerHeight),
       0.1,
-      isLargeMap ? 520 : 260
+      isLargeMap ? 680 : 340
     );
 
     this.disposeEnv = applyStudioEnvironment(this.renderer, this.scene);
@@ -506,6 +527,12 @@ export class ArenaGameEngine {
       this.renderer.capabilities.getMaxAnisotropy()
     );
     this.scene.add(this.arena.group);
+
+    if (this.arena.blueZoneCenter && this.arena.redZoneCenter) {
+      this.blueZoneCenter.copy(this.arena.blueZoneCenter);
+      this.redZoneCenter.copy(this.arena.redZoneCenter);
+      this.teamSpawnGateRadius = 8.8;
+    }
 
     if (config.mode === 'lastbot' || config.mode === 'royale') {
       this.arena.safeZoneRingMesh.visible = true;
@@ -565,13 +592,13 @@ export class ArenaGameEngine {
     if (!this.isSoftwareGl) {
       key.castShadow = true;
       key.shadow.mapSize.set(1024, 1024);
-      const d = 38;
+      const d = 48;
       key.shadow.camera.left = -d;
       key.shadow.camera.right = d;
       key.shadow.camera.top = d;
       key.shadow.camera.bottom = -d;
       key.shadow.camera.near = 2;
-      key.shadow.camera.far = 90;
+      key.shadow.camera.far = 115;
       key.shadow.bias = -0.0005;
       key.shadow.normalBias = 0.02;
     }
@@ -634,8 +661,8 @@ export class ArenaGameEngine {
   }
 
   private getTeamSquadSpawn(team: 'blue' | 'red', idx: number): THREE.Vector3 {
-    if (!this.isTeamPrepMode) {
-      const list = team === 'blue' ? this.arena.blueSpawns : this.arena.redSpawns;
+    const list = team === 'blue' ? this.arena.blueSpawns : this.arena.redSpawns;
+    if (list.length > 0 && (this.arena.blueZoneCenter || !this.isTeamPrepMode)) {
       return list[idx % list.length].clone();
     }
     // Free Fire TDM side-by-side squad V-formation inside team spawn barrier
@@ -646,6 +673,73 @@ export class ArenaGameEngine {
       return new THREE.Vector3(this.blueZoneCenter.x - staggerX, 0, z);
     }
     return new THREE.Vector3(this.redZoneCenter.x + staggerX, 0, -z);
+  }
+
+  private hasLineOfSight(from: THREE.Vector3, to: THREE.Vector3): boolean {
+    const dist = from.distanceTo(to);
+    if (dist < 1.5) return true;
+    const steps = Math.max(3, Math.ceil(dist / 1.8));
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      const sx = THREE.MathUtils.lerp(from.x, to.x, t);
+      const sy = THREE.MathUtils.lerp(from.y, to.y, t);
+      const sz = THREE.MathUtils.lerp(from.z, to.z, t);
+      for (const c of this.arena.colliders) {
+        if (c.destroyed) continue;
+        if (c.topY - (c.bottomY ?? 0) < 0.85) continue;
+        if (
+          sx >= c.minX &&
+          sx <= c.maxX &&
+          sz >= c.minZ &&
+          sz <= c.maxZ &&
+          sy >= (c.bottomY ?? 0) &&
+          sy <= c.topY
+        ) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  private selectSafeTeamSpawn(team: 'blue' | 'red', excludeActorId?: string): THREE.Vector3 {
+    const baseList = team === 'blue' ? this.arena.blueSpawns : this.arena.redSpawns;
+    const candidates =
+      baseList.length > 0
+        ? baseList
+        : [0, 1, 2, 3].map((idx) => this.getTeamSquadSpawn(team, idx));
+
+    let bestSpawn = candidates[0].clone();
+    let bestScore = -Infinity;
+
+    for (const cand of candidates) {
+      let minEnemyDist = 140;
+      let visibleByEnemy = false;
+      const candEye = new THREE.Vector3(cand.x, cand.y + 1.35, cand.z);
+
+      for (const other of this.actors.values()) {
+        if (!other.alive || other.id === excludeActorId) continue;
+        if (GAME_MODES[this.config.mode].teamBased && other.team === team) continue;
+        const d = Math.hypot(other.pos.x - cand.x, other.pos.z - cand.z);
+        if (d < minEnemyDist) {
+          minEnemyDist = d;
+        }
+        if (d < 46) {
+          const enemyEye = new THREE.Vector3(other.pos.x, other.pos.y + 1.4, other.pos.z);
+          if (this.hasLineOfSight(enemyEye, candEye)) {
+            visibleByEnemy = true;
+          }
+        }
+      }
+
+      const score = minEnemyDist - (visibleByEnemy ? 36 : 0) + Math.random() * 2.2;
+      if (score > bestScore) {
+        bestScore = score;
+        bestSpawn = cand.clone();
+      }
+    }
+
+    return bestSpawn;
   }
 
   private spawnActors() {
@@ -890,6 +984,7 @@ export class ArenaGameEngine {
       grenades: 2,
       grenadeCooldown: 0,
       isSprinting: false,
+      isCrouching: false,
       recoilBloom: 0,
       spawnProtectionTimer: 0,
       footstepTimer: 0,
@@ -991,6 +1086,7 @@ export class ArenaGameEngine {
       grenades: 0,
       grenadeCooldown: 0,
       isSprinting: false,
+      isCrouching: false,
       recoilBloom: 0,
       spawnProtectionTimer: 0,
       footstepTimer: 0,
@@ -1454,18 +1550,36 @@ export class ArenaGameEngine {
     this.startZoneTimer = 0;
     this.battleStartFlash = 2.2;
     if (this.startZoneGroup) this.startZoneGroup.visible = false;
-    if (this.blueSpawnGateGroup) this.blueSpawnGateGroup.visible = false;
-    if (this.redSpawnGateGroup) this.redSpawnGateGroup.visible = false;
 
     if (this.isTeamPrepMode) {
+      // Keep subtle perimeter markers around protected spawn zones throughout TDM
+      for (const gate of [this.blueSpawnGateGroup, this.redSpawnGateGroup]) {
+        if (!gate) continue;
+        gate.visible = true;
+        gate.scale.set(1, 0.55, 1);
+        gate.children.forEach((child, idx) => {
+          const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined;
+          if (mat) {
+            mat.opacity = idx === 1 ? 0.08 : 0.42;
+          }
+        });
+      }
+      for (const actor of this.actors.values()) {
+        if (actor.alive && !actor.isBoss) {
+          actor.spawnProtectionTimer = Math.max(actor.spawnProtectionTimer, 2.0);
+        }
+      }
       this.spawnShockwave(this.blueZoneCenter, 0x22d3ee, 11.5);
       this.spawnShockwave(this.redZoneCenter, 0xef4444, 11.5);
       this.spawnExplosion(this.blueZoneCenter.clone().add(new THREE.Vector3(0, 1.4, 0)), 0x22d3ee, 18, 12);
       this.spawnExplosion(this.redZoneCenter.clone().add(new THREE.Vector3(0, 1.4, 0)), 0xef4444, 18, 12);
       soundEngine.playBattleStart();
     } else {
+      if (this.blueSpawnGateGroup) this.blueSpawnGateGroup.visible = false;
+      if (this.redSpawnGateGroup) this.redSpawnGateGroup.visible = false;
       const player = this.getPlayer();
       if (player) {
+        player.spawnProtectionTimer = Math.max(player.spawnProtectionTimer, 2.0);
         this.spawnShockwave(player.pos, 0x22d3ee, 8.5);
       }
       soundEngine.playDash();
@@ -1566,6 +1680,7 @@ export class ArenaGameEngine {
       | 'reload'
       | 'swap'
       | 'grenade'
+      | 'crouch'
   ) {
     const player = this.getPlayer();
     if (!player || !player.alive || this.isCombatLockedForCountdown()) return;
@@ -1578,6 +1693,10 @@ export class ArenaGameEngine {
     if (action === 'reload') this.startReload(player);
     if (action === 'swap') this.switchWeaponSlot(player);
     if (action === 'grenade') this.throwGrenade(player);
+    if (action === 'crouch') {
+      player.isCrouching = !player.isCrouching;
+      soundEngine.playUiClick();
+    }
   }
 
   public applyRemotePlayerState(
@@ -1590,6 +1709,7 @@ export class ArenaGameEngine {
       hp: number;
       shield: number;
       alive: boolean;
+      crouching?: boolean;
       invisible?: boolean;
       skillActive?: boolean;
       skillShieldHp?: number;
@@ -1602,6 +1722,9 @@ export class ArenaGameEngine {
     actor.hp = state.hp;
     actor.shield = state.shield;
     actor.alive = state.alive;
+    if (typeof state.crouching === 'boolean') {
+      actor.isCrouching = state.crouching;
+    }
     if (typeof state.invisible === 'boolean') {
       actor.invisibleTimer = state.invisible ? Math.max(actor.invisibleTimer, 0.25) : 0;
     }
@@ -1725,6 +1848,7 @@ export class ArenaGameEngine {
     const speed = Math.hypot(actor.vel.x, actor.vel.z);
     let spread = spec.baseSpreadDeg + Math.min(2.6, speed * 0.14) + actor.recoilBloom;
     if (actor.isSprinting) spread += 1.8;
+    if (actor.isCrouching) spread *= 0.65;
     if (actor.isPlayer && this.scopeBlend > 0.01) {
       spread *= 1 - 0.55 * this.scopeBlend;
     }
@@ -1875,6 +1999,13 @@ export class ArenaGameEngine {
       this.performJump(player);
     }
     if (
+      e.code === (kb.crouch || 'KeyZ') ||
+      (e.code === 'ControlLeft' && kb.ability !== 'ControlLeft' && kb.dash !== 'ControlLeft')
+    ) {
+      player.isCrouching = !player.isCrouching;
+      soundEngine.playUiClick();
+    }
+    if (
       e.code === kb.dash ||
       (kb.dash === 'ShiftLeft' && e.code === 'ShiftRight')
     ) {
@@ -1963,6 +2094,7 @@ export class ArenaGameEngine {
     if (this.isCombatLockedForCountdown() || actor.skyDropping) return;
     const terrainY = this.arena ? this.arena.groundHeightAt(actor.pos.x, actor.pos.z) : 0;
     if (actor.grounded || actor.pos.y - terrainY < 2.2) {
+      actor.isCrouching = false;
       actor.vel.y = this.config.map === 'space_station' ? 11.5 : 10.5;
       actor.grounded = false;
     }
@@ -1972,6 +2104,7 @@ export class ArenaGameEngine {
     if (this.isCombatLockedForCountdown() || actor.skyDropping) return;
     if (actor.dashCharges <= 0 || actor.parts.boosterDamaged) return;
     const cls = ROBOT_CLASSES[actor.classId];
+    actor.isCrouching = false;
     actor.dashCharges -= 1;
     if (actor.dashCooldown <= 0) actor.dashCooldown = cls.dashCooldown;
     actor.dashActiveTimer = 0.22;
@@ -2436,6 +2569,15 @@ export class ArenaGameEngine {
       return;
     }
 
+    // Protected Team Base check: enemies cannot damage defenders inside their protected spawn zone
+    if (this.isTeamPrepMode && !victim.isBoss) {
+      const ownZone = victim.team === 'blue' ? this.blueZoneCenter : this.redZoneCenter;
+      if (Math.hypot(victim.pos.x - ownZone.x, victim.pos.z - ownZone.z) < this.teamSpawnGateRadius - 0.35) {
+        this.spawnShockwave(victim.pos, victim.team === 'blue' ? 0x22d3ee : 0xef4444, 2.4);
+        return;
+      }
+    }
+
     const aiScale =
       attacker &&
       !attacker.isPlayer &&
@@ -2447,6 +2589,36 @@ export class ArenaGameEngine {
 
     const cls = ROBOT_CLASSES[victim.classId];
     const armorMult = victim.parts.armorBroken ? 0 : cls.armorReduction;
+
+    // Server-authoritative multiplayer hit reporting
+    if (this.config.isMultiplayer && this.callbacks.onLocalHitReport) {
+      const isControlledByThisClient =
+        attacker &&
+        (attacker.isPlayer || (!attacker.isHumanRemote && (this.config.isHostClient ?? true)));
+      if (isControlledByThisClient && attacker) {
+        const reportDmg = Math.max(1, Math.round(rawAmount * aiScale * (1 - armorMult)));
+        this.callbacks.onLocalHitReport({
+          attackerId: attacker.id,
+          targetId: victim.id,
+          damage: reportDmg,
+          isHeadshot,
+          weapon: weaponLabel,
+          kind: hitKind,
+        });
+        if (attacker.isPlayer) {
+          this.crosshairHitTimer = 0.16;
+          if (isHeadshot) {
+            this.headshotHitTimer = 0.28;
+            soundEngine.playHeadshot();
+          } else {
+            soundEngine.playHit(rawAmount > 40, hitKind);
+          }
+        }
+      }
+      victim.hitFlash = 0.16;
+      return;
+    }
+
     let dmg = rawAmount * aiScale * (1 - armorMult);
 
     // Titan's Energy Shield (150 HP blue barrier) absorbs incoming damage first
@@ -2545,11 +2717,12 @@ export class ArenaGameEngine {
   ) {
     if (!victim.alive) return;
     victim.alive = false;
+    victim.isCrouching = false;
     victim.deaths += 1;
     victim.reloading = false;
     victim.reloadTimer = 0;
     victim.respawnTimer =
-      this.config.mode === 'lastbot' || this.config.mode === 'royale' ? 999 : 5.0;
+      this.config.mode === 'lastbot' || this.config.mode === 'royale' ? 999 : 3.0;
 
     // Award Assists to allies who damaged victim within last 8 seconds
     for (const [attackerId, hitTime] of victim.recentAttackers.entries()) {
@@ -2757,9 +2930,33 @@ export class ArenaGameEngine {
       this.battleStartFlash = Math.max(0, this.battleStartFlash - dt);
     }
 
-    // During 2.6s Victory/Defeat/Draw End Cinematic: freeze combat immediately & orbit camera
+    // During 2.6s Victory/Defeat/Draw End Cinematic: freeze combat immediately & orbit camera on winning MVP
     if (this.combatFrozen && !this.matchEnded) {
       this.endCinematicTimer -= dt;
+      for (const actor of this.actors.values()) {
+        if (actor.alive && actor.emoteTimer > 0) {
+          actor.emoteTimer = Math.max(0, actor.emoteTimer - dt);
+          animateRobotRig(actor.rig, {
+            time: this.elapsed,
+            dt,
+            speedRatio: 0,
+            turnRate: 0,
+            hoverBase: actor.isBoss ? 2.8 : ROBOT_CLASSES[actor.classId].hoverHeight,
+            groundY: actor.pos.y,
+            recoilLeft: 0,
+            recoilRight: 0,
+            hitFlash: 0,
+            invisible: false,
+            shieldActive: false,
+            healingAuraActive: false,
+            ultActive: false,
+            classId: actor.classId,
+            emoteTime: actor.emoteTimer,
+            alive: true,
+            expression: 'happy',
+          });
+        }
+      }
       this.updateCamera(dt);
       this.hudEmitAccum += dt;
       if (this.hudEmitAccum >= 0.05) {
@@ -2773,7 +2970,7 @@ export class ArenaGameEngine {
     }
 
     const prepClockActive = this.isTeamPrepMode && this.startZoneTimer > 0;
-    if (!this.matchEnded && this.config.mode !== 'training' && !prepClockActive) {
+    if (!this.matchEnded && this.config.mode !== 'training' && !prepClockActive && !this.config.isMultiplayer) {
       this.timeRemaining = Math.max(0, this.timeRemaining - dt);
       if (!this.lastMinuteWarned && this.timeRemaining <= 60 && this.timeRemaining > 0) {
         this.lastMinuteWarned = true;
@@ -2825,20 +3022,21 @@ export class ArenaGameEngine {
     }
 
     if (this.isTeamPrepMode) {
-      const gatesOpen = this.startZoneTimer > 0 && !this.matchEnded;
-      const pulse = 1 + Math.sin(this.elapsed * (this.startZoneTimer <= 3 ? 12 : 4)) * 0.018;
+      const prepOpen = this.startZoneTimer > 0 && !this.matchEnded;
+      const showProtectedZones = !this.matchEnded;
+      const pulse = 1 + Math.sin(this.elapsed * (prepOpen && this.startZoneTimer <= 3 ? 12 : 4)) * (prepOpen ? 0.018 : 0.006);
       if (this.blueSpawnGateGroup) {
-        this.blueSpawnGateGroup.visible = gatesOpen;
-        if (gatesOpen) {
-          this.blueSpawnGateGroup.rotation.y += dt * 0.7;
-          this.blueSpawnGateGroup.scale.set(pulse, 1, pulse);
+        this.blueSpawnGateGroup.visible = showProtectedZones;
+        if (showProtectedZones) {
+          this.blueSpawnGateGroup.rotation.y += dt * (prepOpen ? 0.7 : 0.25);
+          this.blueSpawnGateGroup.scale.set(pulse, prepOpen ? 1 : 0.55, pulse);
         }
       }
       if (this.redSpawnGateGroup) {
-        this.redSpawnGateGroup.visible = gatesOpen;
-        if (gatesOpen) {
-          this.redSpawnGateGroup.rotation.y -= dt * 0.7;
-          this.redSpawnGateGroup.scale.set(pulse, 1, pulse);
+        this.redSpawnGateGroup.visible = showProtectedZones;
+        if (showProtectedZones) {
+          this.redSpawnGateGroup.rotation.y -= dt * (prepOpen ? 0.7 : 0.25);
+          this.redSpawnGateGroup.scale.set(pulse, prepOpen ? 1 : 0.55, pulse);
         }
       }
       if (this.startZoneGroup) this.startZoneGroup.visible = false;
@@ -3042,8 +3240,10 @@ export class ArenaGameEngine {
       }
     }
 
-    // Mode-specific objectives
-    this.updateModeObjectives(dt);
+    // Mode-specific objectives (offline or non-authoritative modes)
+    if (!this.config.isMultiplayer) {
+      this.updateModeObjectives(dt);
+    }
 
     // Camera follow player
     this.updateCamera(dt);
@@ -3070,6 +3270,7 @@ export class ArenaGameEngine {
             hp: p.hp,
             shield: p.shield,
             alive: p.alive,
+            crouching: p.isCrouching,
             invisible: p.invisibleTimer > 0,
             skillActive: p.skillActiveTimer > 0,
             skillShieldHp: Math.round(p.skillShieldHp),
@@ -3122,17 +3323,20 @@ export class ArenaGameEngine {
         actor.rig.root.position.copy(actor.pos);
       }
 
-      actor.respawnTimer -= dt;
+      actor.respawnTimer = Math.max(0, actor.respawnTimer - dt);
       if (
+        !this.config.isMultiplayer &&
         actor.respawnTimer <= 0 &&
         !actor.isBoss &&
         this.config.mode !== 'lastbot' &&
         this.config.mode !== 'royale'
       ) {
-        const spawns = actor.team === 'blue' ? this.arena.blueSpawns : this.arena.redSpawns;
+        const teamSide: 'blue' | 'red' = actor.team === 'red' ? 'red' : 'blue';
         const sp = this.isTeamPrepMode
-          ? this.getTeamSquadSpawn(actor.team === 'red' ? 'red' : 'blue', Math.floor(Math.random() * 4))
-          : spawns[Math.floor(Math.random() * spawns.length)];
+          ? this.selectSafeTeamSpawn(teamSide, actor.id)
+          : (actor.team === 'blue' ? this.arena.blueSpawns : this.arena.redSpawns)[
+              Math.floor(Math.random() * Math.max(1, (actor.team === 'blue' ? this.arena.blueSpawns : this.arena.redSpawns).length))
+            ] ?? this.getTeamSquadSpawn(teamSide, 0);
         actor.pos.copy(sp);
         actor.pos.y = Math.max(sp.y, this.arena.groundHeightAt(sp.x, sp.z));
         actor.vel.set(0, 0, 0);
@@ -3142,6 +3346,7 @@ export class ArenaGameEngine {
         actor.hp = actor.maxHp;
         actor.shield = actor.maxShield;
         actor.alive = true;
+        actor.isCrouching = false;
         actor.primaryAmmo = pri.magSize;
         actor.primaryReserve = pri.reserveMax;
         actor.secondaryAmmo = sec.magSize;
@@ -3151,7 +3356,7 @@ export class ArenaGameEngine {
         actor.grenades = 2;
         actor.grenadeCooldown = 0;
         actor.isSprinting = false;
-        actor.spawnProtectionTimer = 2.5;
+        actor.spawnProtectionTimer = 2.0;
         actor.recentAttackers.clear();
         actor.parts = {
           leftArmDamaged: false,
@@ -3166,7 +3371,7 @@ export class ArenaGameEngine {
           this.camYaw = Math.atan2(sp.x, sp.z);
           this.targetCamYaw = this.camYaw;
           this.spawnShockwave(actor.pos, 0x22d3ee, 4.2);
-          this.setBanner('RESPAWNED — SPAWN PROTECTION ACTIVE', 1.6);
+          this.setBanner('RESPAWNED — 2s SPAWN PROTECTION ACTIVE', 1.8);
         }
       }
       animateRobotRig(actor.rig, {
@@ -3322,6 +3527,7 @@ export class ArenaGameEngine {
         emoteTime: actor.emoteTimer,
         parts: actor.parts,
         alive: actor.alive,
+        crouching: actor.isCrouching,
         reloading: actor.reloading,
         velX: remVx,
         velZ: remVz,
@@ -3399,6 +3605,9 @@ export class ArenaGameEngine {
           !this.touchFire &&
           !(actor.isPlayer && this.scopeActive) &&
           len > 0.25;
+        if (actor.isSprinting && actor.isCrouching) {
+          actor.isCrouching = false;
+        }
 
         const shouldAutoFire = this.controls.autoFireOnLock && this.currentAimEnemyLocked;
         if (this.mouseDownLeft || this.touchFire || shouldAutoFire) {
@@ -3434,6 +3643,7 @@ export class ArenaGameEngine {
       (actor.classId === 'blaze' && actor.skillActiveTimer > 0 ? 1.32 : 1) *
       (actor.ultActive && actor.classId === 'shadow' ? 1.25 : 1) *
       (actor.isSprinting ? 1.16 : 1) *
+      (actor.isCrouching ? 0.68 : 1) *
       (actor.isPlayer && this.scopeActive ? 0.78 : 1) *
       (actor.parts.boosterDamaged ? 0.65 : 1) *
       (actor.empSlowTimer > 0 ? 0.55 : 1) *
@@ -3595,22 +3805,44 @@ export class ArenaGameEngine {
       actor.grounded = false;
     }
 
-    // Clamp to Team Spawn Gate during Free Fire TDM Prep Phase
-    if (this.isTeamPrepMode && this.startZoneTimer > 0 && !actor.isBoss) {
-      const gateCenter = actor.team === 'blue' ? this.blueZoneCenter : this.redZoneCenter;
-      const dx = actor.pos.x - gateCenter.x;
-      const dz = actor.pos.z - gateCenter.z;
-      const gateMaxR = this.teamSpawnGateRadius - 0.72;
-      const dist = Math.hypot(dx, dz);
-      if (dist > gateMaxR && dist > 0.001) {
-        const nx = dx / dist;
-        const nz = dz / dist;
-        actor.pos.x = gateCenter.x + nx * gateMaxR;
-        actor.pos.z = gateCenter.z + nz * gateMaxR;
-        const outwardVel = actor.vel.x * nx + actor.vel.z * nz;
-        if (outwardVel > 0) {
-          actor.vel.x -= outwardVel * nx;
-          actor.vel.z -= outwardVel * nz;
+    // Clamp to Team Spawn Gate during Free Fire TDM Prep Phase OR prevent enemies entering protected spawn zone
+    if (this.isTeamPrepMode && !actor.isBoss) {
+      if (this.startZoneTimer > 0) {
+        const gateCenter = actor.team === 'blue' ? this.blueZoneCenter : this.redZoneCenter;
+        const dx = actor.pos.x - gateCenter.x;
+        const dz = actor.pos.z - gateCenter.z;
+        const gateMaxR = this.teamSpawnGateRadius - 0.72;
+        const dist = Math.hypot(dx, dz);
+        if (dist > gateMaxR && dist > 0.001) {
+          const nx = dx / dist;
+          const nz = dz / dist;
+          actor.pos.x = gateCenter.x + nx * gateMaxR;
+          actor.pos.z = gateCenter.z + nz * gateMaxR;
+          const outwardVel = actor.vel.x * nx + actor.vel.z * nz;
+          if (outwardVel > 0) {
+            actor.vel.x -= outwardVel * nx;
+            actor.vel.z -= outwardVel * nz;
+          }
+        }
+      } else {
+        const enemyGate = actor.team === 'blue' ? this.redZoneCenter : this.blueZoneCenter;
+        const edx = actor.pos.x - enemyGate.x;
+        const edz = actor.pos.z - enemyGate.z;
+        const minSafeDist = this.teamSpawnGateRadius + 0.45;
+        const eDist = Math.hypot(edx, edz);
+        if (eDist < minSafeDist && eDist > 0.001) {
+          const nx = edx / eDist;
+          const nz = edz / eDist;
+          actor.pos.x = enemyGate.x + nx * minSafeDist;
+          actor.pos.z = enemyGate.z + nz * minSafeDist;
+          const inwardVel = actor.vel.x * nx + actor.vel.z * nz;
+          if (inwardVel < 0) {
+            actor.vel.x -= inwardVel * nx;
+            actor.vel.z -= inwardVel * nz;
+          }
+          if (actor.isPlayer && !this.statusBanner) {
+            this.setBanner('ENEMY SPAWN PROTECTED — KEEP BACK!', 1.2);
+          }
         }
       }
     }
@@ -3757,6 +3989,7 @@ export class ArenaGameEngine {
         emoteTime: actor.emoteTimer,
         parts: actor.parts,
         alive: actor.alive,
+        crouching: actor.isCrouching,
         reloading: actor.reloading,
         suspensionCompress: actor.suspensionCompress,
         slopePitch,
@@ -4018,17 +4251,21 @@ export class ArenaGameEngine {
         continue;
       }
 
-      // Block projectiles hitting Spawn Gate barriers during TDM Prep Phase
-      if (this.isTeamPrepMode && this.startZoneTimer > 0) {
+      // Block projectiles hitting Spawn Gate barriers OR hostile shots entering protected Team Bases
+      if (this.isTeamPrepMode) {
         const dBlue = Math.hypot(p.pos.x - this.blueZoneCenter.x, p.pos.z - this.blueZoneCenter.z);
         const dRed = Math.hypot(p.pos.x - this.redZoneCenter.x, p.pos.z - this.redZoneCenter.z);
-        if (
-          Math.abs(dBlue - this.teamSpawnGateRadius) < 0.85 ||
-          Math.abs(dRed - this.teamSpawnGateRadius) < 0.85
-        ) {
+        const hitPrepWall =
+          this.startZoneTimer > 0 &&
+          (Math.abs(dBlue - this.teamSpawnGateRadius) < 0.85 ||
+            Math.abs(dRed - this.teamSpawnGateRadius) < 0.85);
+        const hitEnemyBase =
+          (p.ownerTeam === 'red' && dBlue < this.teamSpawnGateRadius - 0.15) ||
+          (p.ownerTeam === 'blue' && dRed < this.teamSpawnGateRadius - 0.15);
+        if (hitPrepWall || hitEnemyBase) {
           p.active = false;
           p.mesh.visible = false;
-          this.spawnExplosion(p.pos, 0x38bdf8, 3, 5);
+          this.spawnExplosion(p.pos, dBlue < dRed ? 0x38bdf8 : 0xef4444, 4, 6);
           continue;
         }
       }
@@ -4066,7 +4303,8 @@ export class ArenaGameEngine {
             : p.kind === 'rail'
             ? 0x38bdf8
             : 0xfbbf24;
-        this.spawnExplosion(p.pos, hitCol, p.kind === 'concussion' || p.kind === 'rocket' ? 12 : 5, 8);
+        this.spawnExplosion(p.pos, hitCol, p.kind === 'concussion' || p.kind === 'rocket' ? 12 : 6, 9);
+        this.spawnDebris(p.pos, 0x94a3b8, 2, 7);
         if (p.kind === 'concussion' || p.kind === 'rocket') {
           const splashRad = p.kind === 'concussion' ? 5.8 : 3.6;
           this.spawnShockwave(p.pos, hitCol, splashRad);
@@ -4077,7 +4315,7 @@ export class ArenaGameEngine {
         continue;
       }
 
-      // Check actor collision with realistic Headshot Zone check
+      // Check actor collision with realistic Headshot Zone check (scales when crouched)
       for (const actor of this.actors.values()) {
         if (!actor.alive || !this.isProjectileHostile(p.ownerId, p.ownerTeam, actor)) continue;
         if (
@@ -4086,8 +4324,8 @@ export class ArenaGameEngine {
         ) {
           continue;
         }
-        const bodyCenterY = actor.isBoss ? 2.6 : 1.1;
-        const hitRadius = (actor.isBoss ? 2.4 : 0.96) + p.radius;
+        const bodyCenterY = actor.isBoss ? 2.6 : actor.isCrouching ? 0.85 : 1.1;
+        const hitRadius = (actor.isBoss ? 2.4 : actor.isCrouching ? 0.88 : 0.96) + p.radius;
         _vecB.copy(actor.pos).add(new THREE.Vector3(0, bodyCenterY, 0));
         if (p.pos.distanceTo(_vecB) <= hitRadius) {
           const attacker = this.actors.get(p.ownerId) || null;
@@ -4103,7 +4341,7 @@ export class ArenaGameEngine {
             );
           }
 
-          const headHeightThreshold = actor.pos.y + 1.32;
+          const headHeightThreshold = actor.pos.y + (actor.isCrouching ? 1.02 : 1.32);
           const isHeadshot = !actor.isBoss && p.pos.y >= headHeightThreshold;
           const dealtDmg = isHeadshot ? Math.round(p.damage * 1.75) : p.damage;
 
@@ -4565,10 +4803,9 @@ export class ArenaGameEngine {
     const shotsHit = player?.shotsHit ?? 0;
     const accuracy = shotsFired > 0 ? Math.min(100, Math.round((shotsHit / shotsFired) * 100)) : 0;
     const dmg = Math.round(player?.damageDealt ?? 0);
-    const modeCfg = GAME_MODES[this.config.mode];
     const durationPlayed = Math.max(
       1,
-      Math.round(modeCfg.durationSeconds - this.timeRemaining + (this.overtimeActivated ? 60 : 0))
+      Math.round(this.initialDurationSeconds - this.timeRemaining + (this.overtimeActivated ? 60 : 0))
     );
 
     const scoreboard: SquadMemberSummary[] = Array.from(this.actors.values())
@@ -4645,28 +4882,45 @@ export class ArenaGameEngine {
 
     this.pitchRecoilOffset = Math.max(0, this.pitchRecoilOffset - dt * 0.16);
 
-    // End Cinematic Orbital Camera
+    // End Cinematic Orbital Camera on Winning Team MVP
     if (this.combatFrozen && this.matchOutcome) {
+      const localTeam = this.config.localTeam || 'blue';
+      const winTeam =
+        this.matchOutcome === 'victory'
+          ? localTeam
+          : this.matchOutcome === 'defeat'
+          ? localTeam === 'blue'
+            ? 'red'
+            : 'blue'
+          : null;
+      const winTeamCandidates = winTeam
+        ? Array.from(this.actors.values())
+            .filter((a) => a.team === winTeam)
+            .sort((a, b) => b.kills - a.kills || b.damageDealt - a.damageDealt)
+        : [];
       const focusTarget =
+        winTeamCandidates[0] ??
         Array.from(this.actors.values())
           .filter((a) => a.alive)
-          .sort((a, b) => b.kills - a.kills)[0] ?? player;
-      const orbitAngle = this.elapsed * 0.7;
-      const orbitDist = 8.4;
+          .sort((a, b) => b.kills - a.kills)[0] ??
+        player;
+      focusTarget.emoteTimer = Math.max(focusTarget.emoteTimer, 2.2);
+      const orbitAngle = this.elapsed * 0.72;
+      const orbitDist = 7.8;
       const desiredPos = new THREE.Vector3(
         focusTarget.pos.x + Math.sin(orbitAngle) * orbitDist,
-        focusTarget.pos.y + 3.8,
+        focusTarget.pos.y + 3.4,
         focusTarget.pos.z + Math.cos(orbitAngle) * orbitDist
       );
       this.camera.position.lerp(desiredPos, Math.min(1, dt * 6));
-      this.camera.lookAt(focusTarget.pos.x, focusTarget.pos.y + 1.5, focusTarget.pos.z);
+      this.camera.lookAt(focusTarget.pos.x, focusTarget.pos.y + 1.45, focusTarget.pos.z);
       if (this.aimReticleMesh) this.aimReticleMesh.visible = false;
       if (this.aimArrowMesh) this.aimArrowMesh.visible = false;
       if (this.aimGuideLine) this.aimGuideLine.visible = false;
       return;
     }
 
-    // Spectator Camera when eliminated during 5s respawn
+    // Spectator Camera when eliminated during 3s respawn
     if (!player.alive) {
       const aliveAlly = Array.from(this.actors.values()).find(
         (a) => a.alive && a.team === player.team && !a.isPlayer
@@ -4708,9 +4962,10 @@ export class ArenaGameEngine {
     const preset = presets[this.cameraMode];
     const introRatio =
       this.isTeamPrepMode && this.elapsed < 1.6 ? Math.pow(1 - this.elapsed / 1.6, 2) : 0;
+    const crouchDrop = player.isCrouching ? 0.38 : 0;
     const baseDist =
       preset.dist + (player.dashActiveTimer > 0 ? 1.1 : 0) + introRatio * 5.6;
-    const baseHeight = preset.height + introRatio * 2.2;
+    const baseHeight = preset.height - crouchDrop + introRatio * 2.2;
     const baseFov =
       preset.fov +
       (player.isSprinting ? 4 : 0) +
@@ -4718,7 +4973,7 @@ export class ArenaGameEngine {
       (player.dashActiveTimer > 0 || player.ultActive ? 6 : 0);
 
     const targetDist = THREE.MathUtils.lerp(baseDist, 3.15, this.scopeBlend);
-    const targetHeight = THREE.MathUtils.lerp(baseHeight, 1.72, this.scopeBlend);
+    const targetHeight = THREE.MathUtils.lerp(baseHeight, 1.72 - crouchDrop * 0.65, this.scopeBlend);
     const targetShoulder = THREE.MathUtils.lerp(preset.shoulder, 0.92, this.scopeBlend);
     const targetFov = THREE.MathUtils.lerp(baseFov, 36, this.scopeBlend);
 
@@ -4950,6 +5205,16 @@ export class ArenaGameEngine {
             .slice(0, 12)
         : Array.from(this.actors.values());
 
+    const allRanked = Array.from(this.actors.values()).sort(
+      (a, b) => b.kills - a.kills || b.assists - a.assists || b.damageDealt - a.damageDealt
+    );
+    const overallRank = Math.max(1, allRanked.findIndex((a) => a.id === player.id) + 1);
+    const teamActors = modeCfg.teamBased
+      ? allRanked.filter((a) => a.team === player.team)
+      : allRanked;
+    const teamRank = Math.max(1, teamActors.findIndex((a) => a.id === player.id) + 1);
+    const teamSize = Math.max(1, teamActors.length);
+
     this.callbacks.onHudUpdate({
       hp: Math.round(player.hp),
       maxHp: player.maxHp,
@@ -4994,6 +5259,12 @@ export class ArenaGameEngine {
       grenades: player.grenades,
       grenadeCooldown: player.grenadeCooldown,
       isSprinting: player.isSprinting,
+      isCrouching: player.isCrouching,
+      spawnProtection: Number(player.spawnProtectionTimer.toFixed(1)),
+      teamRank,
+      teamSize,
+      overallRank,
+      tdmDurationSeconds: this.initialDurationSeconds,
       spreadDegrees: this.getActorSpreadDeg(player),
       activePowerUp: player.activePowerUp,
       activePowerUpTimer: player.activePowerUpTimer,
@@ -5073,6 +5344,239 @@ export class ArenaGameEngine {
       isScoped: this.scopeActive,
       scopeZoom: Number((1 + this.scopeBlend * 0.9).toFixed(1)),
     });
+  }
+
+  // Server-authoritative multiplayer handlers
+  public applyServerMatchSync(payload: {
+    blueScore: number;
+    redScore: number;
+    timeRemaining: number;
+    overtimeActive?: boolean;
+    combatants?: Array<{
+      id: string;
+      hp: number;
+      shield: number;
+      alive: boolean;
+      kills: number;
+      deaths: number;
+      assists: number;
+      headshots: number;
+      damageDealt: number;
+      spawnProtectionSec?: number;
+      respawnTimerSec?: number;
+    }>;
+  }) {
+    this.blueScore = payload.blueScore;
+    this.redScore = payload.redScore;
+    this.timeRemaining = payload.timeRemaining;
+    if (payload.overtimeActive && !this.overtimeActivated) {
+      this.overtimeActivated = true;
+      this.setBanner('TIE SCORE! 60-SECOND OVERTIME!', 3.2);
+      soundEngine.playBattleStart();
+    }
+    if (payload.combatants) {
+      for (const sc of payload.combatants) {
+        const actor = this.actors.get(sc.id);
+        if (!actor) continue;
+        actor.hp = sc.hp;
+        actor.shield = sc.shield;
+        actor.alive = sc.alive;
+        actor.kills = sc.kills;
+        actor.deaths = sc.deaths;
+        actor.assists = sc.assists;
+        actor.headshots = sc.headshots;
+        actor.damageDealt = sc.damageDealt;
+        if (typeof sc.spawnProtectionSec === 'number') {
+          actor.spawnProtectionTimer = sc.spawnProtectionSec;
+        }
+        if (!sc.alive && typeof sc.respawnTimerSec === 'number') {
+          actor.respawnTimer = sc.respawnTimerSec;
+        }
+      }
+    }
+  }
+
+  public setHostClient(isHost: boolean) {
+    this.config.isHostClient = isHost;
+  }
+
+  public applyServerDamage(payload: {
+    attackerId: string;
+    targetId: string;
+    damage: number;
+    hp: number;
+    shield: number;
+    isHeadshot?: boolean;
+  }) {
+    const victim = this.actors.get(payload.targetId);
+    const attacker = this.actors.get(payload.attackerId) || null;
+    if (victim) {
+      victim.hp = payload.hp;
+      victim.shield = payload.shield;
+      victim.hitFlash = 0.18;
+      victim.lastDamageTime = this.elapsed;
+      if (victim.isPlayer && payload.damage >= 3) {
+        this.damageFlashTimer = 0.52;
+        if (attacker) {
+          const dx = attacker.pos.x - victim.pos.x;
+          const dz = attacker.pos.z - victim.pos.z;
+          const worldAngle = Math.atan2(-dx, -dz);
+          let rel = ((worldAngle - this.camYaw) * 180) / Math.PI;
+          while (rel > 180) rel -= 360;
+          while (rel < -180) rel += 360;
+          this.damageDirectionDeg = rel;
+        }
+      }
+    }
+    if (attacker?.isPlayer) {
+      this.crosshairHitTimer = 0.16;
+      if (payload.isHeadshot) this.headshotHitTimer = 0.28;
+    }
+  }
+
+  public applyServerKill(payload: {
+    killerId: string;
+    killerName: string;
+    victimId: string;
+    victimName: string;
+    weapon: string;
+    isHeadshot?: boolean;
+    blueScore: number;
+    redScore: number;
+    respawnSeconds?: number;
+  }) {
+    this.blueScore = payload.blueScore;
+    this.redScore = payload.redScore;
+    const victim = this.actors.get(payload.victimId);
+    const killer = this.actors.get(payload.killerId) || null;
+    if (victim) {
+      victim.alive = false;
+      victim.hp = 0;
+      victim.isCrouching = false;
+      victim.deaths += 1;
+      victim.reloading = false;
+      victim.respawnTimer = payload.respawnSeconds ?? 3.0;
+      if (victim.isPlayer) {
+        this.eliminatedBy = {
+          killerName: payload.killerName,
+          weapon: payload.weapon,
+          isHeadshot: Boolean(payload.isHeadshot),
+        };
+      }
+      const deathPos = victim.pos.clone().add(new THREE.Vector3(0, 1.3, 0));
+      const accentHex = new THREE.Color(ROBOT_CLASSES[victim.classId].accentColor).getHex();
+      this.spawnExplosion(deathPos, 0xf97316, 28, 16);
+      this.spawnDebris(deathPos, accentHex, 14, 15);
+      this.spawnShockwave(victim.pos, victim.team === 'blue' ? 0x38bdf8 : 0xf97316, 8.2);
+      this.spawnScorchMark(victim.pos, 2.8, 0x0f172a);
+      this.addCameraShake(0.42, victim.pos);
+      soundEngine.playExplosion();
+    }
+    if (killer) {
+      killer.kills += 1;
+      killer.happyTimer = 1.6;
+      if (payload.isHeadshot) killer.headshots += 1;
+      if (killer.isPlayer) {
+        killer.hp = Math.min(killer.maxHp, killer.hp + 50);
+        killer.shield = Math.min(killer.maxShield, killer.shield + 35);
+        this.setKillAnnouncement(payload.isHeadshot ? 'HEADSHOT ELIMINATION!' : 'ELIMINATION +1', 2.0);
+      }
+    }
+    this.killFeed.unshift({
+      id: `${Date.now()}_${Math.random()}`,
+      killer: payload.killerName,
+      victim: payload.victimName,
+      weapon: payload.weapon,
+      killerTeam: killer ? killer.team : 'blue',
+      victimTeam: victim ? victim.team : 'red',
+      isHeadshot: Boolean(payload.isHeadshot),
+      timestamp: this.elapsed,
+    });
+    if (this.killFeed.length > 5) this.killFeed.pop();
+  }
+
+  public applyServerRespawn(payload: {
+    playerId: string;
+    hp: number;
+    shield: number;
+    spawnProtectionSec?: number;
+  }) {
+    const actor = this.actors.get(payload.playerId);
+    if (!actor) return;
+    const pri = PRIMARY_WEAPON_PROFILES[actor.classId];
+    const sec = SECONDARY_SIDEARMS[actor.classId];
+    const teamSide: 'blue' | 'red' = actor.team === 'red' ? 'red' : 'blue';
+    const sp = this.isTeamPrepMode
+      ? this.selectSafeTeamSpawn(teamSide, actor.id)
+      : this.getTeamSquadSpawn(teamSide, 0);
+    actor.pos.copy(sp);
+    actor.pos.y = Math.max(sp.y, this.arena.groundHeightAt(sp.x, sp.z));
+    actor.vel.set(0, 0, 0);
+    actor.grounded = true;
+    actor.hp = payload.hp;
+    actor.shield = payload.shield;
+    actor.alive = true;
+    actor.isCrouching = false;
+    actor.reloading = false;
+    actor.primaryAmmo = pri.magSize;
+    actor.secondaryAmmo = sec.magSize;
+    actor.grenades = 2;
+    actor.spawnProtectionTimer = payload.spawnProtectionSec ?? 2.0;
+    if (actor.isPlayer) {
+      this.eliminatedBy = null;
+      this.scopeActive = false;
+      this.scopeBlend = 0;
+      this.camYaw = Math.atan2(sp.x, sp.z);
+      this.targetCamYaw = this.camYaw;
+      this.spawnShockwave(actor.pos, 0x22d3ee, 4.2);
+      this.setBanner('RESPAWNED — 2s SPAWN PROTECTION ACTIVE', 1.8);
+    }
+  }
+
+  public applyServerPlayerLeft(payload: { playerId: string; name?: string }) {
+    const actor = this.actors.get(payload.playerId);
+    if (!actor || actor.isPlayer) return;
+    actor.isHumanRemote = false;
+    actor.name = `${actor.name.replace(/ \[BOT\]$/, '')} [BOT]`;
+    this.setBanner(`${payload.name || actor.name} DISCONNECTED — AI TAKEOVER ACTIVE`, 2.2);
+  }
+
+  public applyServerMatchEnd(payload: {
+    winnerTeam: 'blue' | 'red' | 'draw';
+    blueScore: number;
+    redScore: number;
+    durationPlayed?: number;
+    mvpPlayerId?: string;
+    combatants?: Array<{
+      id: string;
+      kills: number;
+      deaths: number;
+      assists: number;
+      headshots: number;
+      damageDealt: number;
+    }>;
+  }) {
+    this.blueScore = payload.blueScore;
+    this.redScore = payload.redScore;
+    if (payload.combatants) {
+      for (const sc of payload.combatants) {
+        const actor = this.actors.get(sc.id);
+        if (!actor) continue;
+        actor.kills = sc.kills;
+        actor.deaths = sc.deaths;
+        actor.assists = sc.assists;
+        actor.headshots = sc.headshots;
+        actor.damageDealt = sc.damageDealt;
+      }
+    }
+    const localTeam = this.config.localTeam || 'blue';
+    const outcome: MatchOutcome =
+      payload.winnerTeam === 'draw'
+        ? 'draw'
+        : payload.winnerTeam === localTeam
+        ? 'victory'
+        : 'defeat';
+    this.startMatchEndCinematic(outcome);
   }
 
   public dispose() {

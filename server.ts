@@ -15,6 +15,12 @@ const ROOM_IDLE_MS = 2 * 60 * 60 * 1000;
 const VALID_MODES = new Set(['1v1', '2v2', '4v4', 'ffa', 'royale', 'capture', 'bosshunt']);
 const TEAM_MODES = new Set(['1v1', '2v2', '4v4', 'capture', 'bosshunt']);
 const VALID_MAPS = new Set([
+  'iron_dome',
+  'bermuda_factory',
+  'desert_ruins',
+  'hangar_07',
+  'neon_city',
+  'shipyard',
   'sky_island',
   'cyber_lab',
   'taj_courtyard',
@@ -22,12 +28,26 @@ const VALID_MAPS = new Set([
   'varanasi_ghats',
   'mumbai_skyline',
   'kitchen_chaos',
-  'neon_city',
   'toxic_jungle',
   'space_station',
   'toy_factory',
 ]);
 const VALID_CLASSES = new Set(['shadow', 'titan', 'blaze', 'medic']);
+const CLASS_STATS: Record<string, { maxHp: number; maxShield: number }> = {
+  shadow: { maxHp: 240, maxShield: 90 },
+  titan: { maxHp: 380, maxShield: 140 },
+  blaze: { maxHp: 255, maxShield: 95 },
+  medic: { maxHp: 280, maxShield: 105 },
+};
+const MODE_RULES: Record<string, { scoreToWin: number; durationSec: number; playersPerTeam: number; totalSlots: number }> = {
+  '1v1': { scoreToWin: 5, durationSec: 180, playersPerTeam: 1, totalSlots: 2 },
+  '2v2': { scoreToWin: 10, durationSec: 210, playersPerTeam: 2, totalSlots: 4 },
+  '4v4': { scoreToWin: 40, durationSec: 420, playersPerTeam: 4, totalSlots: 8 },
+  ffa: { scoreToWin: 12, durationSec: 210, playersPerTeam: 1, totalSlots: 6 },
+  royale: { scoreToWin: 1, durationSec: 720, playersPerTeam: 1, totalSlots: 100 },
+  capture: { scoreToWin: 100, durationSec: 240, playersPerTeam: 3, totalSlots: 6 },
+  bosshunt: { scoreToWin: 1, durationSec: 300, playersPerTeam: 4, totalSlots: 4 },
+};
 const VALID_DIFFICULTIES = new Set(['easy', 'normal', 'hard', 'expert']);
 const VALID_CRESTS = new Set([
   'crest_shadow',
@@ -77,11 +97,47 @@ interface RoomPlayer {
   ws: WebSocket;
 }
 
+interface MatchCombatant {
+  id: string;
+  name: string;
+  team: 'blue' | 'red';
+  robotClass: string;
+  isBot: boolean;
+  hp: number;
+  maxHp: number;
+  shield: number;
+  maxShield: number;
+  alive: boolean;
+  kills: number;
+  deaths: number;
+  assists: number;
+  headshots: number;
+  damageDealt: number;
+  respawnAt: number;
+  spawnProtectionUntil: number;
+  skillShieldHp: number;
+  recentAttackers: Map<string, number>;
+}
+
+interface ServerMatchState {
+  startedAt: number;
+  prepEndsAt: number;
+  timeRemaining: number;
+  overtimeActive: boolean;
+  scoreToWin: number;
+  blueScore: number;
+  redScore: number;
+  ended: boolean;
+  combatants: Map<string, MatchCombatant>;
+  tickTimer?: ReturnType<typeof setInterval>;
+}
+
 interface Room {
   code: string;
   mode: string;
   map: string;
   brCount: 50 | 100;
+  tdmDurationMinutes: 5 | 7 | 10;
   region: string;
   fillWithBots: boolean;
   botDifficulty: string;
@@ -91,6 +147,7 @@ interface Room {
   status: 'lobby' | 'playing' | 'ended';
   countdownSeconds: number | null;
   countdownTimer?: ReturnType<typeof setInterval>;
+  match?: ServerMatchState;
   lastActivity: number;
   players: Map<string, RoomPlayer>;
 }
@@ -202,12 +259,26 @@ function clearRoomCountdown(room: Room) {
   room.countdownSeconds = null;
 }
 
+function clearRoomMatchTimer(room: Room) {
+  if (room.match?.tickTimer) {
+    clearInterval(room.match.tickTimer);
+    room.match.tickTimer = undefined;
+  }
+}
+
+function sanitizeTdmMinutes(raw: unknown): 5 | 7 | 10 {
+  const n = Number(raw);
+  if (n === 5 || n === 10) return n;
+  return 7;
+}
+
 function serializeRoom(room: Room) {
   return {
     code: room.code,
     mode: room.mode,
     map: room.map,
     brCount: room.brCount,
+    tdmDurationMinutes: room.tdmDurationMinutes,
     region: room.region,
     avgMmr: getRoomAvgMmr(room),
     countdownSeconds: room.countdownSeconds,
@@ -245,6 +316,7 @@ function getPublicLobbyListings() {
         mode: r.mode,
         map: r.map,
         brCount: r.brCount,
+        tdmDurationMinutes: r.tdmDurationMinutes,
         region: r.region,
         avgMmr: getRoomAvgMmr(r),
         players: r.players.size,
@@ -273,6 +345,226 @@ function broadcastRoom(room: Room, type: string, extra?: Record<string, unknown>
       p.ws.send(payload);
     }
   }
+}
+
+function broadcastAllInRoom(room: Room, msg: Record<string, unknown>) {
+  const payload = JSON.stringify(msg);
+  for (const p of room.players.values()) {
+    if (p.ws.readyState === WebSocket.OPEN) {
+      p.ws.send(payload);
+    }
+  }
+}
+
+function endServerMatch(room: Room) {
+  const match = room.match;
+  if (!match || match.ended) return;
+  match.ended = true;
+  clearRoomMatchTimer(room);
+  room.status = 'ended';
+
+  let winnerTeam: 'blue' | 'red' | 'draw' = 'draw';
+  if (match.blueScore > match.redScore) winnerTeam = 'blue';
+  else if (match.redScore > match.blueScore) winnerTeam = 'red';
+
+  const combatantsList = Array.from(match.combatants.values()).sort(
+    (a, b) => b.kills - a.kills || b.damageDealt - a.damageDealt || a.deaths - b.deaths
+  );
+  const mvpPlayerId = combatantsList[0]?.id;
+  const durationPlayed = Math.max(1, Math.round((Date.now() - match.prepEndsAt) / 1000));
+
+  broadcastAllInRoom(room, {
+    type: 'match:end',
+    winnerTeam,
+    blueScore: match.blueScore,
+    redScore: match.redScore,
+    durationPlayed,
+    mvpPlayerId,
+    combatants: combatantsList.map((c) => ({
+      id: c.id,
+      kills: c.kills,
+      deaths: c.deaths,
+      assists: c.assists,
+      headshots: c.headshots,
+      damageDealt: c.damageDealt,
+    })),
+  });
+  if (!room.isPrivate) broadcastPublicLobbies();
+}
+
+function broadcastMatchSync(room: Room) {
+  const match = room.match;
+  if (!match || match.ended) return;
+  const now = Date.now();
+  broadcastAllInRoom(room, {
+    type: 'match:sync',
+    timeRemaining: match.timeRemaining,
+    overtimeActive: match.overtimeActive,
+    blueScore: match.blueScore,
+    redScore: match.redScore,
+    combatants: Array.from(match.combatants.values()).map((c) => ({
+      id: c.id,
+      hp: Math.round(c.hp),
+      shield: Math.round(c.shield),
+      alive: c.alive,
+      kills: c.kills,
+      deaths: c.deaths,
+      assists: c.assists,
+      headshots: c.headshots,
+      damageDealt: Math.round(c.damageDealt),
+      spawnProtectionSec: Math.max(0, (c.spawnProtectionUntil - now) / 1000),
+      respawnTimerSec: !c.alive && c.respawnAt > now ? Math.max(0, (c.respawnAt - now) / 1000) : 0,
+    })),
+  });
+}
+
+function startRoomMatch(room: Room) {
+  clearRoomCountdown(room);
+  clearRoomMatchTimer(room);
+  room.status = 'playing';
+
+  const rules = MODE_RULES[room.mode] ?? MODE_RULES['4v4'];
+  const durationSec = room.mode === '4v4' ? room.tdmDurationMinutes * 60 : rules.durationSec;
+  const now = Date.now();
+  const isPrepMode = TEAM_MODES.has(room.mode);
+  const prepEndsAt = now + (isPrepMode ? 5000 : 0);
+  const spawnProtectionUntil = prepEndsAt + 2000;
+
+  const combatants = new Map<string, MatchCombatant>();
+  for (const p of room.players.values()) {
+    const st = CLASS_STATS[p.robotClass] ?? CLASS_STATS.blaze;
+    combatants.set(p.id, {
+      id: p.id,
+      name: p.name,
+      team: p.team,
+      robotClass: p.robotClass,
+      isBot: false,
+      hp: st.maxHp,
+      maxHp: st.maxHp,
+      shield: st.maxShield,
+      maxShield: st.maxShield,
+      alive: true,
+      kills: 0,
+      deaths: 0,
+      assists: 0,
+      headshots: 0,
+      damageDealt: 0,
+      respawnAt: 0,
+      spawnProtectionUntil,
+      skillShieldHp: 0,
+      recentAttackers: new Map(),
+    });
+  }
+
+  if (room.fillWithBots) {
+    const targetTotal = room.mode === 'royale' ? room.brCount : rules.totalSlots;
+    const botsNeeded = Math.max(0, targetTotal - room.players.size);
+    const botClasses = ['shadow', 'titan', 'blaze', 'medic'];
+    const blueNames = ['Aarav', 'Vikram', 'Rohan', 'Kabir'];
+    const redNames = ['Vex', 'Kael', 'Nyx', 'Drago'];
+    let blueBotIdx = 0;
+    let redBotIdx = 0;
+
+    for (let i = 0; i < botsNeeded; i++) {
+      let team: 'blue' | 'red' = 'red';
+      if (room.mode === 'bosshunt') {
+        team = 'blue';
+      } else if (TEAM_MODES.has(room.mode)) {
+        let curBlue = 0;
+        for (const c of combatants.values()) {
+          if (c.team === 'blue') curBlue += 1;
+        }
+        team = curBlue < rules.playersPerTeam ? 'blue' : 'red';
+      }
+      const cls = botClasses[(i + 1) % botClasses.length];
+      const st = CLASS_STATS[cls] ?? CLASS_STATS.blaze;
+      const name =
+        room.mode === 'royale'
+          ? `Bot-${String(i + 1).padStart(2, '0')} ${redNames[i % redNames.length]}`
+          : team === 'blue'
+          ? blueNames[blueBotIdx++ % blueNames.length]
+          : redNames[redBotIdx++ % redNames.length];
+      const id = `bot_${i}`;
+      combatants.set(id, {
+        id,
+        name,
+        team,
+        robotClass: cls,
+        isBot: true,
+        hp: st.maxHp,
+        maxHp: st.maxHp,
+        shield: st.maxShield,
+        maxShield: st.maxShield,
+        alive: true,
+        kills: 0,
+        deaths: 0,
+        assists: 0,
+        headshots: 0,
+        damageDealt: 0,
+        respawnAt: 0,
+        spawnProtectionUntil,
+        skillShieldHp: 0,
+        recentAttackers: new Map(),
+      });
+    }
+  }
+
+  const match: ServerMatchState = {
+    startedAt: now,
+    prepEndsAt,
+    timeRemaining: durationSec,
+    overtimeActive: false,
+    scoreToWin: rules.scoreToWin,
+    blueScore: 0,
+    redScore: 0,
+    ended: false,
+    combatants,
+  };
+
+  match.tickTimer = setInterval(() => {
+    if (!rooms.has(room.code) || room.status !== 'playing' || match.ended) {
+      clearRoomMatchTimer(room);
+      return;
+    }
+    const tickNow = Date.now();
+    // Automatic 3s respawns
+    for (const c of match.combatants.values()) {
+      if (!c.alive && c.respawnAt > 0 && tickNow >= c.respawnAt) {
+        c.alive = true;
+        c.hp = c.maxHp;
+        c.shield = c.maxShield;
+        c.respawnAt = 0;
+        c.spawnProtectionUntil = tickNow + 2000;
+        c.recentAttackers.clear();
+        broadcastAllInRoom(room, {
+          type: 'match:respawn',
+          playerId: c.id,
+          hp: c.hp,
+          shield: c.shield,
+          spawnProtectionSec: 2.0,
+        });
+      }
+    }
+
+    if (tickNow >= match.prepEndsAt && room.mode !== 'royale') {
+      match.timeRemaining = Math.max(0, match.timeRemaining - 1);
+      if (match.timeRemaining <= 0) {
+        if (TEAM_MODES.has(room.mode) && match.blueScore === match.redScore && !match.overtimeActive) {
+          match.overtimeActive = true;
+          match.timeRemaining = 60;
+        } else {
+          endServerMatch(room);
+          return;
+        }
+      }
+    }
+
+    broadcastMatchSync(room);
+  }, 1000);
+
+  room.match = match;
+  broadcastRoom(room, 'match:start');
+  if (!room.isPrivate) broadcastPublicLobbies();
 }
 
 function syncRoomCountdownState(room: Room) {
@@ -304,10 +596,7 @@ function syncRoomCountdownState(room: Room) {
     }
 
     if ((room.countdownSeconds ?? 0) <= 1) {
-      clearRoomCountdown(room);
-      room.status = 'playing';
-      broadcastRoom(room, 'match:start');
-      broadcastPublicLobbies();
+      startRoomMatch(room);
       return;
     }
 
@@ -407,6 +696,7 @@ function removeClientFromRoom(ws: WebSocket) {
 
   if (room.players.size === 0) {
     clearRoomCountdown(room);
+    clearRoomMatchTimer(room);
     rooms.delete(room.code);
     if (!room.isPrivate) broadcastPublicLobbies();
     return;
@@ -415,6 +705,19 @@ function removeClientFromRoom(ws: WebSocket) {
   if (leaving?.isHost) {
     const nextHost = room.players.values().next().value;
     if (nextHost) nextHost.isHost = true;
+  }
+
+  if (room.status === 'playing' && room.match) {
+    const combatant = room.match.combatants.get(meta.playerId);
+    if (combatant) {
+      combatant.isBot = true;
+      combatant.name = `${combatant.name} [BOT]`;
+    }
+    broadcastAllInRoom(room, {
+      type: 'match:playerLeft',
+      playerId: meta.playerId,
+      name: leaving?.name,
+    });
   }
 
   syncRoomCountdownState(room);
@@ -427,6 +730,7 @@ function pruneStaleRooms() {
   for (const [code, room] of rooms.entries()) {
     if (room.players.size === 0 || now - room.lastActivity > ROOM_IDLE_MS) {
       clearRoomCountdown(room);
+      clearRoomMatchTimer(room);
       rooms.delete(code);
     }
   }
@@ -626,8 +930,9 @@ async function startServer() {
             ? String(msg.map)
             : reqMode === 'royale'
             ? 'sky_island'
-            : 'cyber_lab';
+            : 'iron_dome';
           const reqBrCount: 50 | 100 = Number(msg.brCount) === 50 ? 50 : 100;
+          const reqTdmMinutes = sanitizeTdmMinutes(msg.tdmDurationMinutes);
           const reqDiff = VALID_DIFFICULTIES.has(String(msg.botDifficulty))
             ? String(msg.botDifficulty)
             : 'normal';
@@ -680,6 +985,7 @@ async function startServer() {
               mode: reqMode,
               map: reqMap,
               brCount: reqBrCount,
+              tdmDurationMinutes: reqTdmMinutes,
               region: reqRegion,
               fillWithBots: msg.fillWithBots !== false,
               botDifficulty: reqDiff,
@@ -846,6 +1152,9 @@ async function startServer() {
           if (Number(msg.brCount) === 50 || Number(msg.brCount) === 100) {
             room.brCount = Number(msg.brCount) as 50 | 100;
           }
+          if (msg.tdmDurationMinutes !== undefined) {
+            room.tdmDurationMinutes = sanitizeTdmMinutes(msg.tdmDurationMinutes);
+          }
           if (typeof msg.fillWithBots === 'boolean') room.fillWithBots = msg.fillWithBots;
           if (typeof msg.locked === 'boolean') room.locked = msg.locked;
           if (VALID_DIFFICULTIES.has(String(msg.botDifficulty))) {
@@ -879,31 +1188,125 @@ async function startServer() {
         }
 
         if (msg.type === 'room:start' && player.isHost) {
-          clearRoomCountdown(room);
-          room.status = 'playing';
-          broadcastRoom(room, 'match:start');
-          if (!room.isPrivate) broadcastPublicLobbies();
+          startRoomMatch(room);
           return;
         }
 
         if (msg.type === 'match:state' && msg.state && typeof msg.state === 'object') {
           const s = msg.state as Record<string, unknown>;
+          const combatant = room.match?.combatants.get(player.id);
+          const skillShieldHp = clampNum(s.skillShieldHp, 0, 150, 0);
+          if (combatant) {
+            combatant.skillShieldHp = skillShieldHp;
+          }
           broadcastMatchMessage(room, player.id, {
             type: 'match:state',
             playerId: player.id,
             state: {
-              x: clampNum(s.x, -200, 200, 0),
+              x: clampNum(s.x, -260, 260, 0),
               y: clampNum(s.y, -10, 180, 0),
-              z: clampNum(s.z, -200, 200, 0),
+              z: clampNum(s.z, -260, 260, 0),
               rotY: clampNum(s.rotY, -100, 100, 0),
-              hp: clampNum(s.hp, 0, 500, 100),
-              shield: clampNum(s.shield, 0, 400, 0),
-              alive: Boolean(s.alive),
+              hp: combatant ? Math.round(combatant.hp) : clampNum(s.hp, 0, 500, 100),
+              shield: combatant ? Math.round(combatant.shield) : clampNum(s.shield, 0, 400, 0),
+              alive: combatant ? combatant.alive : Boolean(s.alive),
+              crouching: Boolean(s.crouching),
               invisible: Boolean(s.invisible),
               skillActive: Boolean(s.skillActive),
-              skillShieldHp: clampNum(s.skillShieldHp, 0, 150, 0),
+              skillShieldHp,
             },
           });
+          return;
+        }
+
+        if (msg.type === 'match:hit') {
+          const match = room.match;
+          if (!match || match.ended || room.status !== 'playing') return;
+          const now = Date.now();
+          if (now < match.prepEndsAt) return;
+
+          const reqAttackerId = String(msg.attackerId || player.id);
+          const reqTargetId = String(msg.targetId || '');
+          const attacker = match.combatants.get(reqAttackerId);
+          const target = match.combatants.get(reqTargetId);
+          if (!attacker || !target || !attacker.alive || !target.alive) return;
+          // Only allow reports for yourself or for bots controlled by the host
+          if (reqAttackerId !== player.id && !(attacker.isBot && player.isHost)) return;
+          if (TEAM_MODES.has(room.mode) && attacker.team === target.team) return;
+          if (now < target.spawnProtectionUntil) return;
+
+          let dmg = clampNum(msg.damage, 1, 145, 16);
+          const rawDmg = dmg;
+          if (target.skillShieldHp > 0) {
+            const absorbed = Math.min(target.skillShieldHp, dmg);
+            target.skillShieldHp -= absorbed;
+            dmg -= absorbed;
+          }
+          if (target.shield > 0 && dmg > 0) {
+            const absorbed = Math.min(target.shield, dmg);
+            target.shield -= absorbed;
+            dmg -= absorbed;
+          }
+          target.hp = Math.max(0, target.hp - dmg);
+          attacker.damageDealt += rawDmg;
+          target.recentAttackers.set(attacker.id, now);
+
+          const isHeadshot = Boolean(msg.isHeadshot);
+          const weapon = sanitizeChatText(msg.weapon || 'Pulse Rifle').slice(0, 32) || 'Pulse Rifle';
+
+          broadcastAllInRoom(room, {
+            type: 'match:damage',
+            attackerId: attacker.id,
+            targetId: target.id,
+            damage: Math.round(rawDmg),
+            hp: Math.round(target.hp),
+            shield: Math.round(target.shield),
+            isHeadshot,
+          });
+
+          if (target.hp <= 0) {
+            target.alive = false;
+            target.deaths += 1;
+            const respawnSec = room.mode === 'royale' ? 999 : 3.0;
+            target.respawnAt = room.mode === 'royale' ? 0 : now + 3000;
+
+            attacker.kills += 1;
+            if (isHeadshot) attacker.headshots += 1;
+            for (const [assisterId, hitAt] of target.recentAttackers.entries()) {
+              if (assisterId !== attacker.id && now - hitAt <= 8000) {
+                const assister = match.combatants.get(assisterId);
+                if (assister && assister.team === attacker.team) {
+                  assister.assists += 1;
+                }
+              }
+            }
+            target.recentAttackers.clear();
+
+            if (attacker.team === 'blue') match.blueScore += 1;
+            else match.redScore += 1;
+
+            broadcastAllInRoom(room, {
+              type: 'match:kill',
+              killerId: attacker.id,
+              killerName: attacker.name,
+              victimId: target.id,
+              victimName: target.name,
+              weapon,
+              isHeadshot,
+              blueScore: match.blueScore,
+              redScore: match.redScore,
+              respawnSeconds: respawnSec,
+            });
+
+            if (match.blueScore >= match.scoreToWin || match.redScore >= match.scoreToWin) {
+              endServerMatch(room);
+            } else if (
+              match.overtimeActive &&
+              match.blueScore !== match.redScore
+            ) {
+              endServerMatch(room);
+            }
+          }
           return;
         }
 
@@ -934,13 +1337,13 @@ async function startServer() {
             playerId: player.id,
             payload: {
               origin: [
-                clampNum(p.origin[0], -200, 200, 0),
+                clampNum(p.origin[0], -260, 260, 0),
                 clampNum(p.origin[1], -10, 180, 1.3),
-                clampNum(p.origin[2], -200, 200, 0),
+                clampNum(p.origin[2], -260, 260, 0),
               ],
               dir: [dx / len, dy / len, dz / len],
               kind: VALID_PROJECTILE_KINDS.has(String(p.kind)) ? String(p.kind) : 'plasma',
-              damage: clampNum(p.damage, 1, 120, 18),
+              damage: clampNum(p.damage, 1, 145, 18),
             },
           });
           return;

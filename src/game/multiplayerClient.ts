@@ -31,6 +31,7 @@ export interface MultiplayerClientHandlers {
       hp: number;
       shield: number;
       alive: boolean;
+      crouching?: boolean;
       invisible?: boolean;
       skillActive?: boolean;
       skillShieldHp?: number;
@@ -41,6 +42,66 @@ export interface MultiplayerClientHandlers {
     payload: { origin: [number, number, number]; dir: [number, number, number]; kind: string; damage: number }
   ) => void;
   onRemoteSkill?: (playerId: string, classId: RobotClassId) => void;
+  onMatchSync?: (payload: {
+    timeRemaining: number;
+    overtimeActive?: boolean;
+    blueScore: number;
+    redScore: number;
+    combatants?: Array<{
+      id: string;
+      hp: number;
+      shield: number;
+      alive: boolean;
+      kills: number;
+      deaths: number;
+      assists: number;
+      headshots: number;
+      damageDealt: number;
+      spawnProtectionSec?: number;
+      respawnTimerSec?: number;
+    }>;
+  }) => void;
+  onMatchDamage?: (payload: {
+    attackerId: string;
+    targetId: string;
+    damage: number;
+    hp: number;
+    shield: number;
+    isHeadshot?: boolean;
+  }) => void;
+  onMatchKill?: (payload: {
+    killerId: string;
+    killerName: string;
+    victimId: string;
+    victimName: string;
+    weapon: string;
+    isHeadshot?: boolean;
+    blueScore: number;
+    redScore: number;
+    respawnSeconds?: number;
+  }) => void;
+  onMatchRespawn?: (payload: {
+    playerId: string;
+    hp: number;
+    shield: number;
+    spawnProtectionSec?: number;
+  }) => void;
+  onMatchPlayerLeft?: (payload: { playerId: string; name?: string }) => void;
+  onMatchEnd?: (payload: {
+    winnerTeam: 'blue' | 'red' | 'draw';
+    blueScore: number;
+    redScore: number;
+    durationPlayed?: number;
+    mvpPlayerId?: string;
+    combatants?: Array<{
+      id: string;
+      kills: number;
+      deaths: number;
+      assists: number;
+      headshots: number;
+      damageDealt: number;
+    }>;
+  }) => void;
   onKicked?: (msg: string) => void;
   onError?: (msg: string) => void;
 }
@@ -134,6 +195,18 @@ export class MultiplayerClient {
             this.handlers.onRemoteFire?.(msg.playerId, msg.payload);
           } else if (msg.type === 'match:skill') {
             this.handlers.onRemoteSkill?.(msg.playerId, msg.classId);
+          } else if (msg.type === 'match:sync') {
+            this.handlers.onMatchSync?.(msg);
+          } else if (msg.type === 'match:damage') {
+            this.handlers.onMatchDamage?.(msg);
+          } else if (msg.type === 'match:kill') {
+            this.handlers.onMatchKill?.(msg);
+          } else if (msg.type === 'match:respawn') {
+            this.handlers.onMatchRespawn?.(msg);
+          } else if (msg.type === 'match:playerLeft') {
+            this.handlers.onMatchPlayerLeft?.(msg);
+          } else if (msg.type === 'match:end') {
+            this.handlers.onMatchEnd?.(msg);
           } else if (msg.type === 'room:kicked') {
             this.handlers.onRoomUpdate?.(null, this.playerId);
             this.handlers.onKicked?.(msg.message || 'Removed from room by host.');
@@ -235,6 +308,7 @@ export class MultiplayerClient {
     mode: GameModeId;
     map: MapId;
     brCount?: 50 | 100;
+    tdmDurationMinutes?: 5 | 7 | 10;
     fillWithBots: boolean;
     botDifficulty: AIDifficulty;
     destructibleParts: boolean;
@@ -254,6 +328,7 @@ export class MultiplayerClient {
     mode: GameModeId;
     map: MapId;
     brCount?: 50 | 100;
+    tdmDurationMinutes?: 5 | 7 | 10;
   }) {
     await this.connect();
     this.send({ type: 'room:matchmake', ...opts });
@@ -290,6 +365,7 @@ export class MultiplayerClient {
     mode?: GameModeId;
     map?: MapId;
     brCount?: 50 | 100;
+    tdmDurationMinutes?: 5 | 7 | 10;
     fillWithBots?: boolean;
     locked?: boolean;
     botDifficulty?: AIDifficulty;
@@ -323,6 +399,7 @@ export class MultiplayerClient {
     hp: number;
     shield: number;
     alive: boolean;
+    crouching?: boolean;
     invisible?: boolean;
     skillActive?: boolean;
     skillShieldHp?: number;
@@ -346,6 +423,19 @@ export class MultiplayerClient {
   sendMatchSkill(classId: RobotClassId) {
     if (this.connected) {
       this.send({ type: 'match:skill', classId });
+    }
+  }
+
+  sendMatchHit(payload: {
+    attackerId: string;
+    targetId: string;
+    damage: number;
+    isHeadshot: boolean;
+    weapon: string;
+    kind?: string;
+  }) {
+    if (this.connected) {
+      this.send({ type: 'match:hit', ...payload });
     }
   }
 }

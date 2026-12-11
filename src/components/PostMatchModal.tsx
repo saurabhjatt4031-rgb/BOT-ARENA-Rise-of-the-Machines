@@ -19,6 +19,13 @@ function calcKd(kills: number, deaths: number): string {
   return (kills / Math.max(1, deaths)).toFixed(2);
 }
 
+function formatDuration(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds));
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return m > 0 ? `${m}m ${s.toString().padStart(2, '0')}s` : `${s}s`;
+}
+
 export function PostMatchModal({
   result,
   currentMmr,
@@ -134,7 +141,7 @@ export function PostMatchModal({
             </div>
             <div>
               <div className="text-xs text-slate-400">
-                {modeCfg.name} · {mapCfg.name} · {clsCfg.name} · {result.durationPlayed}s
+                {modeCfg.name} · {mapCfg.name} · {clsCfg.name} · Duration {formatDuration(result.durationPlayed)}
               </div>
               <div className="flex flex-wrap items-baseline gap-3">
                 <h2
@@ -352,7 +359,7 @@ export function PostMatchModal({
             onClick={onReturnMenu}
             className="flex-1 py-3 px-4 rounded-xl bg-slate-800 border border-slate-700 text-slate-100 font-semibold hover:bg-slate-700"
           >
-            Return to Main Menu
+            Return to Lobby
           </button>
         </div>
       </div>

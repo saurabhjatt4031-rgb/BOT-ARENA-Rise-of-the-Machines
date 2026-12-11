@@ -1105,6 +1105,7 @@ export function animateRobotRig(
     parts?: DestructiblePartsState;
     alive: boolean;
     reloading?: boolean;
+    crouching?: boolean;
     expression?: FaceExpression;
     suspensionCompress?: number;
     slopePitch?: number;
@@ -1151,8 +1152,11 @@ export function animateRobotRig(
       : 0.95;
 
   if (!params.alive) {
-    rig.bodyGroup.position.y = THREE.MathUtils.lerp(rig.bodyGroup.position.y, 0.55, params.dt * 6);
-    rig.bodyGroup.rotation.z = THREE.MathUtils.lerp(rig.bodyGroup.rotation.z, 1.35, params.dt * 5);
+    rig.bodyGroup.position.y = THREE.MathUtils.lerp(rig.bodyGroup.position.y, 0.42, params.dt * 7);
+    rig.bodyGroup.rotation.z = THREE.MathUtils.lerp(rig.bodyGroup.rotation.z, 1.38, params.dt * 5.5);
+    rig.bodyGroup.rotation.x = THREE.MathUtils.lerp(rig.bodyGroup.rotation.x, 0.35, params.dt * 5);
+    rig.leftArm.rotation.x = THREE.MathUtils.lerp(rig.leftArm.rotation.x, 0.9, params.dt * 6);
+    rig.rightArm.rotation.x = THREE.MathUtils.lerp(rig.rightArm.rotation.x, 0.9, params.dt * 6);
     rig.thrusterRing.visible = false;
     rig.shieldDome.visible = false;
     rig.healingRingMesh.visible = false;
@@ -1256,12 +1260,13 @@ export function animateRobotRig(
     fg.rotation.y = THREE.MathUtils.lerp(fg.rotation.y, steerAngle, params.dt * 14);
   }
 
-  // Grounded suspension ride with wheel-coupled micro-rumble & landing compression
+  // Grounded suspension ride with wheel-coupled micro-rumble, crouch compression & landing compression
+  const crouchDrop = params.crouching && !params.skyDropping ? 0.34 : 0;
   const rollVibration =
     params.skyDropping
       ? Math.sin(params.time * 5) * 0.05
       : Math.sin(rig.wheelRollAngle * 2) * 0.01 * params.speedRatio;
-  const compress = Math.max(0, params.suspensionCompress ?? 0);
+  const compress = Math.max(0, params.suspensionCompress ?? 0) + crouchDrop;
   const targetY =
     params.hoverBase -
     compress +
@@ -1277,7 +1282,7 @@ export function animateRobotRig(
   rig.wheelBaseGroup.rotation.z = THREE.MathUtils.lerp(rig.wheelBaseGroup.rotation.z, slopeR, params.dt * 10);
 
   const driveTilt = params.velX !== undefined ? THREE.MathUtils.clamp(signedRollSpeed * 0.008, -0.1, 0.1) : params.speedRatio * 0.12;
-  const targetPitch = (params.skyDropping ? 0.36 : driveTilt) + skillPitchOffset + slopeP * 0.7;
+  const targetPitch = (params.skyDropping ? 0.36 : driveTilt) + (params.crouching ? 0.08 : 0) + skillPitchOffset + slopeP * 0.7;
   const targetRoll = THREE.MathUtils.clamp(-params.turnRate * 0.16 + slopeR * 0.7, -0.26, 0.26);
   rig.bodyGroup.rotation.x = THREE.MathUtils.lerp(rig.bodyGroup.rotation.x, targetPitch, params.dt * 10);
   rig.bodyGroup.rotation.z = THREE.MathUtils.lerp(rig.bodyGroup.rotation.z, targetRoll, params.dt * 10);
@@ -1288,13 +1293,13 @@ export function animateRobotRig(
     rig.bodyGroup.rotation.y = THREE.MathUtils.lerp(rig.bodyGroup.rotation.y, skillYawSpin, params.dt * 8);
   }
 
-  const reloadArmTilt = params.reloading ? 0.55 + Math.sin(params.time * 14) * 0.12 : 0;
-  rig.leftArm.position.z = 0.02 - params.recoilLeft * 0.26;
-  rig.rightArm.position.z = 0.02 - params.recoilRight * 0.26;
+  const reloadArmTilt = params.reloading ? 0.62 + Math.sin(params.time * 16) * 0.16 : 0;
+  rig.leftArm.position.z = 0.02 - params.recoilLeft * 0.26 + (params.reloading ? 0.06 : 0);
+  rig.rightArm.position.z = 0.02 - params.recoilRight * 0.26 + (params.reloading ? 0.06 : 0);
   rig.leftArm.position.y =
-    -0.02 + Math.sin(params.time * 4.8) * 0.035 - (params.parts?.leftArmDamaged ? 0.24 : 0);
+    -0.02 + Math.sin(params.time * 4.8) * 0.035 - (params.parts?.leftArmDamaged ? 0.24 : 0) - crouchDrop * 0.18;
   rig.rightArm.position.y =
-    -0.02 + Math.cos(params.time * 4.8) * 0.035 - (params.parts?.rightArmDamaged ? 0.24 : 0);
+    -0.02 + Math.cos(params.time * 4.8) * 0.035 - (params.parts?.rightArmDamaged ? 0.24 : 0) - crouchDrop * 0.18;
   rig.leftArm.rotation.x = params.parts?.leftArmDamaged ? 0.7 : reloadArmTilt + skillArmRaise;
   rig.rightArm.rotation.x = params.parts?.rightArmDamaged ? 0.7 : reloadArmTilt + skillArmRaise;
 

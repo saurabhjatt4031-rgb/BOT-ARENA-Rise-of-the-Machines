@@ -63,6 +63,7 @@ interface ArenaGameViewProps {
     hp: number;
     shield: number;
     alive: boolean;
+    crouching?: boolean;
     invisible?: boolean;
     skillActive?: boolean;
     skillShieldHp?: number;
@@ -74,6 +75,14 @@ interface ArenaGameViewProps {
     damage: number;
   }) => void;
   onLocalSkillSend?: (classId: RobotClassId) => void;
+  onLocalHitReport?: (payload: {
+    attackerId: string;
+    targetId: string;
+    damage: number;
+    isHeadshot: boolean;
+    weapon: string;
+    kind?: string;
+  }) => void;
 }
 
 export function ArenaGameView({
@@ -89,6 +98,7 @@ export function ArenaGameView({
   onLocalStateSend,
   onLocalFireSend,
   onLocalSkillSend,
+  onLocalHitReport,
 }: ArenaGameViewProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasMountRef = useRef<HTMLDivElement>(null);
@@ -196,6 +206,7 @@ export function ArenaGameView({
       onLocalStateSend,
       onLocalFireSend,
       onLocalSkillSend,
+      onLocalHitReport,
     });
     engine.setControlsConfig(controls);
     localEngineRef.current = engine;
@@ -604,8 +615,13 @@ export function ArenaGameView({
                 );
               })}
           </div>
-          <div className="bg-[#0B0E14]/55 border border-slate-800/80 rounded px-1.5 py-0.5 text-[10px] text-slate-300 font-mono-num">
-            K {hud.kills} · D {hud.deaths} · A {hud.assists} · HS {hud.headshots}
+          <div className="bg-[#0B0E14]/55 border border-slate-800/80 rounded px-1.5 py-0.5 text-[10px] text-slate-300 font-mono-num flex items-center gap-1.5">
+            {modeCfg.teamBased && (
+              <span className="text-amber-300 font-bold">
+                #{hud.teamRank}/{hud.teamSize}
+              </span>
+            )}
+            <span>K {hud.kills} · D {hud.deaths} · A {hud.assists} · HS {hud.headshots}</span>
           </div>
 
           {/* Live Blue Squad Status */}
@@ -1016,6 +1032,17 @@ export function ArenaGameView({
         >
           {/* Active Buff / Skill / Damaged Parts Notices */}
           <div className="flex items-center justify-center gap-1.5 text-[10px] flex-wrap">
+            {hud.spawnProtection > 0 && (
+              <span className="bg-[#0B0E14]/75 border border-cyan-400 rounded px-2 py-0.5 font-bold text-cyan-200 flex items-center gap-1">
+                <ShieldCheck className="w-3 h-3 text-cyan-300" />
+                SPAWN SHIELD {hud.spawnProtection.toFixed(1)}s
+              </span>
+            )}
+            {hud.isCrouching && (
+              <span className="bg-[#0B0E14]/75 border border-emerald-400/80 rounded px-2 py-0.5 font-bold text-emerald-300">
+                CROUCH · STEADY AIM
+              </span>
+            )}
             {hud.isSprinting && (
               <span className="bg-[#0B0E14]/65 border border-cyan-500/60 rounded px-1.5 py-0.5 font-semibold text-cyan-300">
                 TURBO DRIVE
@@ -1201,6 +1228,23 @@ export function ArenaGameView({
                       : hud.respawnTimer > 0
                       ? 'KO'
                       : 'READY'}
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => localEngineRef.current?.triggerTouchAction('crouch')}
+                  className={`pointer-events-auto border rounded-lg px-2 py-1.5 text-center min-w-[58px] transition-colors cursor-pointer ${
+                    hud.isCrouching
+                      ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
+                      : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-emerald-400/60'
+                  }`}
+                  title={`Toggle Crouch (Press ${formatKeyCodeLabel(kb.crouch || 'KeyZ')} or Left Ctrl)`}
+                >
+                  <div className="text-[10px] text-slate-400">
+                    {formatKeyCodeLabel(kb.crouch || 'KeyZ')} · LOW
+                  </div>
+                  <div className="font-mono-num font-bold text-[11px]">
+                    {hud.isCrouching ? 'CROUCH' : 'STAND'}
                   </div>
                 </button>
                 <div
@@ -1668,6 +1712,25 @@ export function ArenaGameView({
             </button>
           )}
 
+          {isControlVisible('crouch') && (
+            <button
+              type="button"
+              style={getTouchStyle('crouch')}
+              onTouchStart={(e) => {
+                e.stopPropagation();
+                localEngineRef.current?.triggerTouchAction('crouch');
+              }}
+              onClick={() => localEngineRef.current?.triggerTouchAction('crouch')}
+              className={`fixed z-30 w-12 h-8 rounded-full border font-bold text-[9px] flex items-center justify-center touch-none active:brightness-125 whitespace-nowrap ${
+                hud?.isCrouching
+                  ? 'bg-emerald-500/85 border-emerald-200 text-slate-950'
+                  : 'bg-slate-950/60 border-emerald-400/70 text-emerald-200'
+              }`}
+            >
+              CROUCH
+            </button>
+          )}
+
           {isControlVisible('grenade') && (
             <button
               type="button"
@@ -1712,7 +1775,7 @@ export function ArenaGameView({
               <div><strong className="text-white">Swipe Screen</strong> — Look &amp; Aim</div>
               <div><strong className="text-amber-300">Hold &amp; Drag FIRE</strong> — Shoot + Steer aim</div>
               <div><strong className="text-sky-300">SCOPE</strong> — 1.9x Precision Zoom</div>
-              <div><strong className="text-white">JUMP / DASH / POWER</strong> — Hop, Boost, Heavy shot</div>
+              <div><strong className="text-emerald-300">CROUCH / JUMP / DASH</strong> — Cover, Hop, Boost</div>
               <div><strong className="text-cyan-300">SKILL / SUPER</strong> — Robot special powers</div>
             </div>
           ) : (
@@ -1722,6 +1785,7 @@ export function ArenaGameView({
               <div><strong className="text-amber-300">L-Click</strong> Shoot</div>
               <div><strong className="text-amber-300">R-Click</strong> Power Shot</div>
               <div><strong className="text-sky-300">{formatKeyCodeLabel(kb.scope || 'KeyV')}</strong> Scope Zoom</div>
+              <div><strong className="text-emerald-300">{formatKeyCodeLabel(kb.crouch || 'KeyZ')} / Ctrl</strong> Crouch</div>
               <div><strong className="text-white">{formatKeyCodeLabel(kb.jump)}</strong> Jump</div>
               <div><strong className="text-cyan-300">{formatKeyCodeLabel(kb.ability)}</strong> {hud?.skillName || 'Skill'}</div>
               <div><strong className="text-orange-300">{formatKeyCodeLabel(kb.ultimate)}</strong> Super</div>
