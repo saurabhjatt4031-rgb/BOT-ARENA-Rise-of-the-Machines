@@ -256,6 +256,8 @@ export interface HudSnapshot {
   killFeed: KillFeedItem[];
   isMultiplayer: boolean;
   connectedHumans: number;
+  isScoped: boolean;
+  scopeZoom: number;
 }
 
 export interface MatchResult {
@@ -344,7 +346,19 @@ export interface PrivacySettings {
 
 export type ControlSchemeMode = 'auto' | 'touch' | 'desktop';
 export type TouchButtonSize = 'compact' | 'medium' | 'large';
-export type TouchControlId = 'move' | 'fire' | 'alt' | 'skill' | 'dash' | 'fly' | 'ult' | 'camera';
+export type TouchControlId =
+  | 'move'
+  | 'fire'
+  | 'scope'
+  | 'alt'
+  | 'skill'
+  | 'dash'
+  | 'fly'
+  | 'ult'
+  | 'camera'
+  | 'swap'
+  | 'reload'
+  | 'grenade';
 
 export interface TouchButtonPos {
   x: number;
@@ -361,6 +375,7 @@ export interface KeyBindings {
   ability: string;
   ultimate: string;
   camera: string;
+  scope: string;
   emote: string;
 }
 
@@ -368,10 +383,15 @@ export interface ControlsConfig {
   mode: ControlSchemeMode;
   mouseSensitivity: number;
   touchSensitivity: number;
+  scopeSensitivity: number;
   invertY: boolean;
   touchLeftHanded: boolean;
   touchButtonSize: TouchButtonSize;
   touchOpacity: number;
+  hudOpacity?: number;
+  touchScales?: Partial<Record<TouchControlId, number>>;
+  touchOpacities?: Partial<Record<TouchControlId, number>>;
+  touchHidden?: Partial<Record<TouchControlId, boolean>>;
   autoFireOnLock: boolean;
   requireLandscapeOnMobile: boolean;
   keyBindings: KeyBindings;

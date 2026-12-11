@@ -19,12 +19,17 @@ const STORAGE_KEY = 'bot_arena_rise_of_machines_v1';
 export function createDefaultControls(): ControlsConfig {
   return {
     mode: 'auto',
-    mouseSensitivity: 1.0,
-    touchSensitivity: 1.15,
+    mouseSensitivity: 0.75,
+    touchSensitivity: 0.85,
+    scopeSensitivity: 0.55,
     invertY: false,
     touchLeftHanded: false,
     touchButtonSize: 'medium',
-    touchOpacity: 0.9,
+    touchOpacity: 0.62,
+    hudOpacity: 0.78,
+    touchScales: {},
+    touchOpacities: {},
+    touchHidden: {},
     autoFireOnLock: false,
     requireLandscapeOnMobile: true,
     keyBindings: {
@@ -37,17 +42,22 @@ export function createDefaultControls(): ControlsConfig {
       ability: 'KeyQ',
       ultimate: 'KeyE',
       camera: 'KeyC',
+      scope: 'KeyV',
       emote: 'KeyF',
     },
     touchPositions: {
-      move: { x: 13, y: 72 },
-      fire: { x: 86, y: 70 },
-      alt: { x: 74, y: 79 },
-      skill: { x: 75, y: 58 },
-      dash: { x: 88, y: 49 },
-      fly: { x: 93, y: 80 },
-      ult: { x: 78, y: 40 },
-      camera: { x: 90, y: 31 },
+      move: { x: 11, y: 74 },
+      fire: { x: 88, y: 72 },
+      scope: { x: 75, y: 66 },
+      alt: { x: 77, y: 82 },
+      skill: { x: 76, y: 51 },
+      dash: { x: 91, y: 50 },
+      fly: { x: 94, y: 83 },
+      ult: { x: 84, y: 37 },
+      camera: { x: 93, y: 26 },
+      swap: { x: 24, y: 85 },
+      reload: { x: 67, y: 84 },
+      grenade: { x: 23, y: 68 },
     },
   };
 }
@@ -381,6 +391,20 @@ export function loadProgression(): PlayerProgression {
       controls: {
         ...base.controls,
         ...(parsedControls || {}),
+        mouseSensitivity: Math.max(0.2, Math.min(2.0, Number(parsedControls?.mouseSensitivity ?? base.controls.mouseSensitivity))),
+        touchSensitivity: Math.max(0.2, Math.min(2.0, Number(parsedControls?.touchSensitivity ?? base.controls.touchSensitivity))),
+        scopeSensitivity: Math.max(0.2, Math.min(1.5, Number(parsedControls?.scopeSensitivity ?? base.controls.scopeSensitivity))),
+        touchOpacity: Math.max(0.15, Math.min(1.0, Number(parsedControls?.touchOpacity ?? base.controls.touchOpacity))),
+        hudOpacity: Math.max(0.2, Math.min(1.0, Number(parsedControls?.hudOpacity ?? base.controls.hudOpacity ?? 0.78))),
+        touchScales: {
+          ...(parsedControls?.touchScales || {}),
+        },
+        touchOpacities: {
+          ...(parsedControls?.touchOpacities || {}),
+        },
+        touchHidden: {
+          ...(parsedControls?.touchHidden || {}),
+        },
         keyBindings: {
           ...base.controls.keyBindings,
           ...(parsedControls?.keyBindings || {}),

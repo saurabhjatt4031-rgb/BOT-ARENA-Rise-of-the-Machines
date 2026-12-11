@@ -177,24 +177,36 @@ export function GaragePanel({ progression, onUpdateProgression }: GaragePanelPro
             />
           </div>
 
-          <div className="p-5 border-t border-slate-800 grid grid-cols-2 sm:grid-cols-4 gap-4 text-center sm:text-left">
-            <div>
-              <div className="text-xs text-slate-400">Body Health</div>
-              <div className="font-mono-num text-lg font-bold text-emerald-400">{cls.maxHp}</div>
-            </div>
-            <div>
-              <div className="text-xs text-slate-400">Energy Shield</div>
-              <div className="font-mono-num text-lg font-bold text-cyan-400">{cls.maxShield}</div>
-            </div>
-            <div>
-              <div className="text-xs text-slate-400">Speed</div>
-              <div className="text-lg font-bold text-amber-400">
-                {cls.moveSpeed >= 13 ? 'Fast' : cls.moveSpeed >= 11 ? 'Medium' : 'Heavy'}
+          <div className="p-4 sm:p-5 border-t border-slate-800 grid grid-cols-2 sm:grid-cols-4 gap-3 text-center sm:text-left">
+            <div className="space-y-1">
+              <div className="text-xs text-slate-400">Health</div>
+              <div className="font-mono-num text-base font-bold text-emerald-400">{cls.maxHp}</div>
+              <div className="h-1.5 bg-slate-800 rounded overflow-hidden">
+                <div style={{ width: `${Math.min(100, Math.round((cls.maxHp / 400) * 100))}%` }} className="h-full bg-emerald-400" />
               </div>
             </div>
-            <div>
-              <div className="text-xs text-slate-400">Air Dashes</div>
-              <div className="font-mono-num text-lg font-bold text-white">{cls.dashCharges}</div>
+            <div className="space-y-1">
+              <div className="text-xs text-slate-400">Shield</div>
+              <div className="font-mono-num text-base font-bold text-cyan-400">{cls.maxShield}</div>
+              <div className="h-1.5 bg-slate-800 rounded overflow-hidden">
+                <div style={{ width: `${Math.min(100, Math.round((cls.maxShield / 150) * 100))}%` }} className="h-full bg-cyan-400" />
+              </div>
+            </div>
+            <div className="space-y-1">
+              <div className="text-xs text-slate-400">Drive Speed</div>
+              <div className="text-base font-bold text-amber-400">
+                {cls.moveSpeed >= 13 ? 'Fast' : cls.moveSpeed >= 11 ? 'Medium' : 'Heavy'}
+              </div>
+              <div className="h-1.5 bg-slate-800 rounded overflow-hidden">
+                <div style={{ width: `${Math.min(100, Math.round((cls.moveSpeed / 14) * 100))}%` }} className="h-full bg-amber-400" />
+              </div>
+            </div>
+            <div className="space-y-1">
+              <div className="text-xs text-slate-400">Boost Dashes</div>
+              <div className="font-mono-num text-base font-bold text-white">{cls.dashCharges}</div>
+              <div className="h-1.5 bg-slate-800 rounded overflow-hidden">
+                <div style={{ width: `${Math.min(100, cls.dashCharges * 50)}%` }} className="h-full bg-sky-400" />
+              </div>
             </div>
           </div>
         </div>
@@ -220,7 +232,7 @@ export function GaragePanel({ progression, onUpdateProgression }: GaragePanelPro
                 : 'text-slate-300 hover:text-white'
             }`}
           >
-            Colors & Paint
+            Colors &amp; Glow
           </button>
           <button
             onClick={() => {
@@ -233,7 +245,7 @@ export function GaragePanel({ progression, onUpdateProgression }: GaragePanelPro
                 : 'text-slate-300 hover:text-white'
             }`}
           >
-            Parts & Powers
+            Helmet &amp; Weapons
           </button>
         </div>
 
@@ -302,7 +314,7 @@ export function GaragePanel({ progression, onUpdateProgression }: GaragePanelPro
             {/* Booster Flame Color */}
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-2.5">
-                Jet Flame Color
+                Wheel &amp; Thruster Glow
               </label>
               <div className="flex flex-wrap gap-3">
                 {BOOSTER_COLORS.map((bc) => (
@@ -326,7 +338,7 @@ export function GaragePanel({ progression, onUpdateProgression }: GaragePanelPro
             {/* Head Crest */}
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-2">
-                Head Hat / Crest
+                Helmet Style
               </label>
               <div className="grid grid-cols-2 gap-2">
                 {(Object.keys(CREST_LABELS) as CrestStyle[]).map((crest) => (
@@ -404,23 +416,23 @@ export function GaragePanel({ progression, onUpdateProgression }: GaragePanelPro
 
             {/* Weapons & Powers Guide */}
             <div className="space-y-2 text-xs border-t border-slate-800 pt-3">
-              <div className="font-semibold text-slate-300">Weapons & Powers</div>
+              <div className="font-semibold text-slate-300">Robot Weapons &amp; Powers</div>
               <div className="flex justify-between">
-                <span className="text-slate-400">Main Shot (Click)</span>
+                <span className="text-slate-400">Main Weapon (Fire)</span>
                 <span className="font-semibold text-slate-100">{cls.primaryName}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-400">Alt Shot (Right Click)</span>
+                <span className="text-slate-400">Power Shot (Right-Click / Power)</span>
                 <span className="font-semibold text-slate-100">{cls.secondaryName}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-400">Skill (Key Q)</span>
+                <span className="text-slate-400">Special Skill (Key Q / Skill)</span>
                 <span className="font-semibold text-cyan-300">
                   {cls.abilityName} ({cls.abilityDuration}s · {cls.abilityCooldown}s CD)
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-400">Super Power (Key E)</span>
+                <span className="text-slate-400">Super Power (Key E / Super)</span>
                 <span className="font-semibold text-amber-400">{cls.ultimateName}</span>
               </div>
             </div>

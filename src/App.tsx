@@ -1,14 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
-import { Award, Bell, Check, ChevronDown, ChevronUp, Flame, Gift, Link2, Lock, Maximize2, Play, RotateCw, ShieldCheck, Sparkles, Trophy, UserCheck, Wrench, X } from 'lucide-react';
+import { ArrowLeft, Bell, Check, Flame, Gift, Globe, Link2, Lock, Maximize2, Monitor, Play, RotateCw, ShieldCheck, Sliders, Smartphone, Sparkles, Trophy, UserCheck, Volume2, X } from 'lucide-react';
 import { ArenaGameView } from './components/ArenaGameView';
 import { ControlsEditorPanel } from './components/ControlsEditorPanel';
+import { FriendsDrawerModal } from './components/FriendsDrawerModal';
 import { GaragePanel } from './components/GaragePanel';
+import { LobbyHomeStage } from './components/LobbyHomeStage';
 import { MultiplayerPanel } from './components/MultiplayerPanel';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { PendingCloudMerge, PlayerProfilePanel } from './components/PlayerProfilePanel';
 import { PostMatchModal } from './components/PostMatchModal';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { RankBadge } from './components/RankBadge';
-import { RobotPreview3D } from './components/RobotPreview3D';
+import { SeasonRankModal } from './components/SeasonRankModal';
+import { SquadHubModal } from './components/SquadHubModal';
 import { auth } from './firebase';
 import {
   ARENA_MAP_LIST,
@@ -19,7 +24,6 @@ import {
   RANK_THRESHOLDS,
   ROBOT_CLASS_LIST,
   ROBOT_CLASSES,
-  SEASON_PASS_TIERS,
 } from './game/constants';
 import { multiplayerClient } from './game/multiplayerClient';
 import {
@@ -37,7 +41,6 @@ import {
 import {
   applyMatchRewards,
   claimDailySupplyCrate,
-  claimSeasonPassTier,
   getOnlineDisplayName,
   getTodayKey,
   loadProgression,
@@ -67,8 +70,6 @@ import {
 
 type NavTab = 'play' | 'profile' | 'multiplayer' | 'garage' | 'arenas' | 'missions' | 'settings';
 
-const STARTER_MODE_IDS: GameModeId[] = ['4v4', 'royale', '2v2', '1v1'];
-
 export default function App() {
   const [prog, setProg] = useState<PlayerProgression>(() => loadProgression());
   const [activeTab, setActiveTab] = useState<NavTab>('play');
@@ -81,10 +82,23 @@ export default function App() {
   const [arenaRegionFilter, setArenaRegionFilter] = useState<
     'All' | 'Battle Royale' | 'India' | 'Miniature' | 'Sci-Fi'
   >('All');
-  const [showAllModes, setShowAllModes] = useState(false);
-  const [showMatchOptions, setShowMatchOptions] = useState(false);
   const [rewardToast, setRewardToast] = useState<string | null>(null);
   const [confirmResetSave, setConfirmResetSave] = useState(false);
+
+  // Lobby sub-modals & settings navigation
+  const [showSeasonModal, setShowSeasonModal] = useState(false);
+  const [showSquadModal, setShowSquadModal] = useState(false);
+  const [showFriendsModal, setShowFriendsModal] = useState(false);
+  const [showRankInLobby, setShowRankInLobby] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('bot_arena_show_rank') !== 'false';
+    } catch {
+      return true;
+    }
+  });
+  const [settingsSection, setSettingsSection] = useState<
+    'controls' | 'display' | 'privacy' | 'builds'
+  >('controls');
 
   // Active match & post-match state
   const [activeMatch, setActiveMatch] = useState<MatchLaunchConfig | null>(null);
@@ -603,15 +617,6 @@ export default function App() {
     showToast(`Daily Supply Crate opened: +${res.coinsAwarded} Coins, +${res.xpAwarded} XP`);
   };
 
-  const handleClaimPassTier = (tierNum: number) => {
-    soundEngine.playPickup();
-    const next = claimSeasonPassTier(prog, tierNum);
-    setProg(next);
-    scheduleCloudSync(next);
-    const tierDef = SEASON_PASS_TIERS.find((t) => t.tier === tierNum);
-    if (tierDef) showToast(`Battle Pass Tier ${tierNum} claimed: ${tierDef.label}`);
-  };
-
   const claimMission = (id: string) => {
     const m = prog.missions.find((item) => item.id === id);
     if (!m || m.claimed || m.progress < m.target) return;
@@ -641,14 +646,10 @@ export default function App() {
   const currentClassCfg = ROBOT_CLASSES[prog.selectedClass] ?? ROBOT_CLASSES.blaze;
   const currentMapCfg = ARENA_MAPS[selectedMap];
   const dailyAvailable = prog.lastDailyClaimDate !== getTodayKey();
-  const claimablePassCount = SEASON_PASS_TIERS.filter(
-    (t) => prog.seasonXp >= t.xpRequired && !prog.claimedPassTiers.includes(t.tier)
-  ).length;
   const claimableMissionsCount = prog.missions.filter(
     (m) => !m.claimed && m.progress >= m.target
   ).length;
-  const totalRewardsReady =
-    (dailyAvailable ? 1 : 0) + claimablePassCount + claimableMissionsCount;
+  const totalRewardsReady = (dailyAvailable ? 1 : 0) + claimableMissionsCount;
 
   // Enforce Horizontal (Landscape) Mode from the very start on Android & Tablet
   if (portraitBlocked) {
@@ -737,27 +738,173 @@ export default function App() {
     );
   }
 
+  const toggleShowRankInLobby = (next: boolean) => {
+    setShowRankInLobby(next);
+    try {
+      localStorage.setItem('bot_arena_show_rank', next ? 'true' : 'false');
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  // Full-Viewport 3D Hangar Lobby Home Screen
+  if (activeTab === 'play') {
+    return (
+      <>
+        <LobbyHomeStage
+          prog={prog}
+          authUserLinked={Boolean(authUser)}
+          selectedMode={selectedMode}
+          selectedMap={selectedMap}
+          brCount={brCount}
+          difficulty={difficulty}
+          showRankInLobby={showRankInLobby}
+          totalRewardsReady={totalRewardsReady}
+          dailyAvailable={dailyAvailable}
+          friends={friends}
+          incomingRequests={incomingRequests}
+          presenceMap={presenceMap}
+          pendingInvites={pendingInvites}
+          mpRoom={mpRoom}
+          lobbyChat={lobbyChat}
+          touchActive={touchActive}
+          rewardToast={rewardToast}
+          onSelectMode={setSelectedMode}
+          onSelectMap={setSelectedMap}
+          onSelectBrCount={setBrCount}
+          onSelectDifficulty={setDifficulty}
+          onToggleDestructibleParts={() =>
+            updateProgression({
+              ...prog,
+              destructiblePartsEnabled: !prog.destructiblePartsEnabled,
+            })
+          }
+          onSelectClass={(id) => updateProgression({ ...prog, selectedClass: id })}
+          onNavigateTab={(tab) => {
+            setActiveTab(tab === 'home' ? 'play' : tab);
+          }}
+          onOpenSeasonRank={() => setShowSeasonModal(true)}
+          onOpenSquadHub={() => setShowSquadModal(true)}
+          onOpenFriendsDrawer={() => setShowFriendsModal(true)}
+          onClaimDailyCrate={handleClaimDailyCrate}
+          onInviteFriend={handleInviteFriend}
+          onJoinRoomByCode={handleJoinRoomByCode}
+          onDismissInvite={(id) =>
+            setPendingInvites((prev) => prev.filter((item) => item.id !== id))
+          }
+          onStartMatch={() => {
+            if (mpRoom && mpRoom.status === 'lobby') {
+              setActiveTab('multiplayer');
+              return;
+            }
+            launchSoloMatch();
+          }}
+          onEnterFullscreen={enterHorizontalFullscreen}
+        />
+
+        {showSeasonModal && (
+          <SeasonRankModal
+            prog={prog}
+            selectedMode={selectedMode}
+            showRankInLobby={showRankInLobby}
+            onToggleShowRankInLobby={toggleShowRankInLobby}
+            onSelectRankedMode={(mode) => {
+              setSelectedMode(mode);
+              if (mode === 'royale') setSelectedMap('sky_island');
+            }}
+            onStartMatch={() => launchSoloMatch()}
+            onClose={() => setShowSeasonModal(false)}
+          />
+        )}
+
+        {showSquadModal && (
+          <SquadHubModal
+            prog={prog}
+            friends={friends}
+            presenceMap={presenceMap}
+            currentRoom={mpRoom}
+            onUpdateSquadTag={(tag) => {
+              updateProgression({
+                ...prog,
+                specificGameIds: {
+                  ...prog.specificGameIds,
+                  squadTag: tag,
+                },
+              });
+              showToast(`Squad Tag updated to [${tag}]`);
+            }}
+            onInviteFriend={handleInviteFriend}
+            onOpenMultiplayer={() => setActiveTab('multiplayer')}
+            onClose={() => setShowSquadModal(false)}
+          />
+        )}
+
+        {showFriendsModal && (
+          <FriendsDrawerModal
+            isLinked={Boolean(authUser)}
+            myGameId={prog.gameId}
+            friends={friends}
+            incomingRequests={incomingRequests}
+            outgoingRequests={outgoingRequests}
+            presenceMap={presenceMap}
+            currentRoom={mpRoom}
+            friendsError={friendsError}
+            blockedNames={prog.privacy.blockedNames}
+            onToggleBlockName={toggleBlockName}
+            onLinkGoogle={handleLinkGoogle}
+            onSendRequest={handleSendFriendRequest}
+            onAcceptRequest={handleAcceptFriendRequest}
+            onDeclineRequest={handleDeclineFriendRequest}
+            onCancelRequest={handleCancelFriendRequest}
+            onRemoveFriend={handleRemoveFriend}
+            onInviteFriend={handleInviteFriend}
+            onJoinFriendRoom={(code) => {
+              setShowFriendsModal(false);
+              handleJoinRoomByCode(code);
+            }}
+            onClose={() => setShowFriendsModal(false)}
+          />
+        )}
+
+        <OfflineIndicator />
+      </>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#0B0E14] text-slate-100 flex flex-col">
-      {/* Top Bar Contract: Horizontal across all landscape screens */}
+      {/* Sub-Screen Top Bar with Return to Lobby */}
       <header className="border-b border-slate-800/80 bg-[#0B0E14]/95 sticky top-0 z-30">
         <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-2.5 sm:py-3.5 flex items-center justify-between gap-4 sm:gap-8">
-          <button
-            onClick={() => setActiveTab('play')}
-            className="font-display text-lg sm:text-xl font-bold tracking-tight text-white whitespace-nowrap shrink-0"
-          >
-            BOT ARENA
-          </button>
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playUiClick();
+                setActiveTab('play');
+              }}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-amber-500 text-xs font-bold text-amber-400 whitespace-nowrap"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Lobby
+            </button>
+            <button
+              onClick={() => setActiveTab('play')}
+              className="font-display text-lg sm:text-xl font-bold tracking-tight text-white whitespace-nowrap shrink-0"
+            >
+              BOT ARENA
+            </button>
+          </div>
 
           <nav className="hidden sm:flex items-center gap-3 md:gap-6 text-xs md:text-sm font-medium text-slate-400 overflow-x-auto">
             {(
               [
-                ['play', 'Play'],
-                ['profile', incomingRequests.length > 0 ? `Profile (${incomingRequests.length})` : 'Profile'],
+                ['play', 'Lobby'],
+                ['garage', 'Robots'],
+                ['arenas', 'Maps'],
                 ['multiplayer', 'Online'],
-                ['garage', 'Customize'],
-                ['arenas', 'Arenas'],
-                ['missions', totalRewardsReady > 0 ? `Rewards (${totalRewardsReady})` : 'Rewards'],
+                ['missions', totalRewardsReady > 0 ? `Missions (${totalRewardsReady})` : 'Missions'],
+                ['profile', incomingRequests.length > 0 ? `Profile (${incomingRequests.length})` : 'Profile'],
               ] as [NavTab, string][]
             ).map(([id, label]) => (
               <button
@@ -778,6 +925,7 @@ export default function App() {
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton />
             {touchActive && (
               <button
                 onClick={enterHorizontalFullscreen}
@@ -801,7 +949,7 @@ export default function App() {
               title="Controls, Audio & Privacy Settings"
             >
               <ShieldCheck className="w-3.5 h-3.5" />
-              Settings
+              Controls
             </button>
             <button
               onClick={() => launchSoloMatch()}
@@ -818,13 +966,13 @@ export default function App() {
       <div className="sm:hidden border-b border-slate-800 px-4 py-2 flex gap-2 overflow-x-auto">
         {(
           [
-            ['play', 'Play'],
-            ['profile', incomingRequests.length > 0 ? `Profile (${incomingRequests.length})` : 'Profile'],
+            ['play', 'Lobby'],
+            ['garage', 'Robots'],
+            ['arenas', 'Maps'],
             ['multiplayer', 'Online'],
-            ['garage', 'Customize'],
-            ['arenas', 'Arenas'],
-            ['missions', totalRewardsReady > 0 ? `Rewards (${totalRewardsReady})` : 'Rewards'],
-            ['settings', 'Settings'],
+            ['missions', totalRewardsReady > 0 ? `Missions (${totalRewardsReady})` : 'Missions'],
+            ['profile', incomingRequests.length > 0 ? `Profile (${incomingRequests.length})` : 'Profile'],
+            ['settings', 'Controls'],
           ] as [NavTab, string][]
         ).map(([id, label]) => (
           <button
@@ -952,349 +1100,6 @@ export default function App() {
                 </div>
               </div>
             ))}
-          </div>
-        )}
-
-        {/* HOME / PLAY SCREEN — Horizontal Side-by-Side Layout */}
-        {activeTab === 'play' && (
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 lg:gap-8 items-stretch">
-            {/* Step 1: Pick Your Robot */}
-            <div className="sm:col-span-6 bg-[#131822] border border-slate-800 rounded-2xl overflow-hidden flex flex-col">
-              <div className="px-4 sm:px-5 pt-3 pb-2.5 border-b border-slate-800 flex items-center justify-between gap-3">
-                <div>
-                  <div className="text-[11px] text-amber-400 font-semibold">
-                    Step 1 · Your Robot
-                  </div>
-                  <h2 className="font-display text-lg sm:text-xl lg:text-2xl font-bold text-white">
-                    {currentClassCfg.name}{' '}
-                    <span className="text-xs sm:text-sm font-normal text-slate-400">
-                      — {currentClassCfg.role}
-                    </span>
-                  </h2>
-                </div>
-                <button
-                  onClick={() => {
-                    soundEngine.playUiClick();
-                    setActiveTab('garage');
-                  }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-amber-400 transition-colors shrink-0"
-                >
-                  <Wrench className="w-3.5 h-3.5" />
-                  Customize
-                </button>
-              </div>
-
-              {/* 4 Playable Characters Selector Row */}
-              <div className="px-3 sm:px-4 py-2 border-b border-slate-800 bg-[#0F141E] grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                {ROBOT_CLASS_LIST.map((r) => (
-                  <button
-                    key={r.id}
-                    onClick={() => {
-                      soundEngine.playUiClick();
-                      updateProgression({ ...prog, selectedClass: r.id });
-                    }}
-                    className={`py-1.5 px-2 rounded-lg text-xs font-semibold transition-colors ${
-                      prog.selectedClass === r.id
-                        ? 'bg-amber-500 text-slate-950'
-                        : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
-                    }`}
-                  >
-                    {r.name}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex-1 min-h-[200px] sm:min-h-[235px] lg:min-h-[340px] bg-[#0B101B]">
-                <RobotPreview3D
-                  classId={prog.selectedClass}
-                  customization={prog.customization[prog.selectedClass] ?? prog.customization.blaze}
-                  expression="auto"
-                />
-              </div>
-
-              {/* Simple Plain-English Character & Skill Summary */}
-              <div className="px-5 py-4 border-t border-slate-800 bg-[#0F141E] space-y-2">
-                <div className="grid grid-cols-3 gap-3 text-center">
-                  <div>
-                    <div className="text-[11px] text-slate-400">Health</div>
-                    <div className="font-mono-num text-sm font-bold text-emerald-400">
-                      {currentClassCfg.maxHp + currentClassCfg.maxShield}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[11px] text-slate-400">Speed</div>
-                    <div className="text-sm font-bold text-cyan-400">
-                      {currentClassCfg.moveSpeed >= 13
-                        ? 'Fast'
-                        : currentClassCfg.moveSpeed >= 11
-                        ? 'Medium'
-                        : 'Heavy'}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[11px] text-slate-400">Active Skill</div>
-                    <div className="text-xs font-bold text-amber-400 truncate">
-                      {currentClassCfg.abilityName} ({currentClassCfg.abilityDuration}s · {currentClassCfg.abilityCooldown}s CD)
-                    </div>
-                  </div>
-                </div>
-                <p className="text-xs text-slate-400 text-center pt-1">
-                  {currentClassCfg.description}
-                </p>
-              </div>
-            </div>
-
-            {/* Step 2: Pick Mode, Arena & Play */}
-            <div className="sm:col-span-6 flex flex-col justify-between gap-4 lg:gap-6">
-              <div className="space-y-5">
-                <div>
-                  <h1 className="font-display text-3xl font-bold text-white tracking-tight text-balance">
-                    BOT ARENA
-                  </h1>
-                  <p className="text-sm text-slate-400 mt-1">
-                    Pick a robot, choose a battle mode and arena, and jump right in.
-                  </p>
-                </div>
-
-                {/* Single slim Daily Reward banner only when a crate or reward is ready */}
-                {(dailyAvailable || totalRewardsReady > 0) && (
-                  <div className="bg-[#131822] border border-amber-500/40 rounded-xl px-4 py-3 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-9 h-9 rounded-lg bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
-                        <Gift className="w-4 h-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-sm font-bold text-white truncate">
-                          {dailyAvailable ? 'Daily Free Crate Ready' : `${totalRewardsReady} Reward Ready to Claim`}
-                        </div>
-                        <div className="text-xs text-slate-400 truncate">
-                          {dailyAvailable
-                            ? `Claim bonus Coins (${prog.loginStreak} day streak)`
-                            : 'Open Rewards to collect unlocked coins and items'}
-                        </div>
-                      </div>
-                    </div>
-                    {dailyAvailable ? (
-                      <button
-                        onClick={handleClaimDailyCrate}
-                        className="px-3.5 py-2 rounded-lg bg-amber-500 text-slate-950 hover:bg-amber-400 text-xs font-bold shrink-0"
-                      >
-                        Open Crate
-                      </button>
-                    ) : (
-                      <button
-                        onClick={() => {
-                          soundEngine.playUiClick();
-                          setActiveTab('missions');
-                        }}
-                        className="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 text-xs font-bold shrink-0"
-                      >
-                        View Rewards
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {/* Step 2: Mode Selector (4 popular modes first, expandable for all 9) */}
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <h2 className="font-display text-sm font-bold text-white">
-                      Step 2 · Choose Game Mode
-                    </h2>
-                    <button
-                      onClick={() => {
-                        soundEngine.playUiClick();
-                        setShowAllModes((v) => !v);
-                      }}
-                      className="flex items-center gap-1 text-xs font-semibold text-cyan-400 hover:text-cyan-300"
-                    >
-                      {showAllModes || !STARTER_MODE_IDS.includes(selectedMode)
-                        ? 'Show Fewer Modes'
-                        : 'See All Modes'}
-                      {showAllModes || !STARTER_MODE_IDS.includes(selectedMode) ? (
-                        <ChevronUp className="w-3.5 h-3.5" />
-                      ) : (
-                        <ChevronDown className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    {GAME_MODE_LIST.filter(
-                      (m) =>
-                        showAllModes ||
-                        !STARTER_MODE_IDS.includes(selectedMode) ||
-                        STARTER_MODE_IDS.includes(m.id)
-                    ).map((m) => (
-                      <button
-                        key={m.id}
-                        onClick={() => {
-                          soundEngine.playUiClick();
-                          setSelectedMode(m.id);
-                          if (m.id === 'royale') {
-                            setSelectedMap('sky_island');
-                          }
-                        }}
-                        className={`text-left p-3 rounded-xl border transition-colors ${
-                          selectedMode === m.id
-                            ? 'bg-amber-500/15 border-amber-500 text-white'
-                            : 'bg-[#131822] border-slate-800 text-slate-300 hover:border-slate-600'
-                        }`}
-                      >
-                        <div className="font-display font-bold text-sm truncate">{m.name}</div>
-                        <div className="text-xs text-slate-400 mt-0.5 line-clamp-1">
-                          {m.shortDesc}
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-
-                  {selectedMode === 'royale' && (
-                    <div className="bg-[#131822] border border-cyan-500/40 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <div className="text-xs font-bold text-cyan-300">Sky Drop Robot Count</div>
-                        <div className="text-[11px] text-slate-400">
-                          Choose 50 or 100 sky-dropping robots · Last standing wins
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {([50, 100] as const).map((count) => (
-                          <button
-                            key={count}
-                            type="button"
-                            onClick={() => {
-                              soundEngine.playUiClick();
-                              setBrCount(count);
-                            }}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                              brCount === count
-                                ? 'bg-amber-500 text-slate-950'
-                                : 'bg-slate-900 border border-slate-700 text-slate-300 hover:border-slate-500'
-                            }`}
-                          >
-                            {count} Robots
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Step 3: Choose Arena */}
-                <div className="bg-[#131822] border border-slate-800 rounded-xl p-4 space-y-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <div>
-                      <div className="text-xs font-bold text-white">Step 3 · Choose Arena</div>
-                      <div className="text-xs text-slate-400 mt-0.5">
-                        {currentMapCfg.region} · {currentMapCfg.subtitle}
-                      </div>
-                    </div>
-                    <span
-                      className="text-xs font-semibold px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800"
-                      style={{ color: currentMapCfg.accentColor }}
-                    >
-                      {currentMapCfg.hazardLabel}
-                    </span>
-                  </div>
-
-                  <select
-                    value={selectedMap}
-                    onChange={(e) => setSelectedMap(e.target.value as MapId)}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-white"
-                  >
-                    {ARENA_MAP_LIST.map((mp) => (
-                      <option key={mp.id} value={mp.id}>
-                        {mp.region}: {mp.name} — {mp.subtitle}
-                      </option>
-                    ))}
-                  </select>
-
-                  {/* Optional Beginner-Safe Collapsible Match Options */}
-                  <div className="pt-1 border-t border-slate-800/80">
-                    <button
-                      onClick={() => setShowMatchOptions((v) => !v)}
-                      className="flex items-center justify-between w-full text-xs text-slate-400 hover:text-slate-200 py-1"
-                    >
-                      <span>
-                        Match Options (Bots: <strong className="text-slate-200 capitalize">{difficulty}</strong> · Breakable Parts:{' '}
-                        <strong className="text-slate-200">
-                          {prog.destructiblePartsEnabled ? 'On' : 'Off'}
-                        </strong>
-                        )
-                      </span>
-                      {showMatchOptions ? (
-                        <ChevronUp className="w-3.5 h-3.5" />
-                      ) : (
-                        <ChevronDown className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-
-                    {showMatchOptions && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3">
-                        <div>
-                          <label className="block text-[11px] text-slate-400 mb-1">
-                            Bot Difficulty
-                          </label>
-                          <select
-                            value={difficulty}
-                            onChange={(e) => setDifficulty(e.target.value as AIDifficulty)}
-                            className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white"
-                          >
-                            <option value="easy">Easy (Beginner)</option>
-                            <option value="normal">Normal (Balanced)</option>
-                            <option value="hard">Hard</option>
-                            <option value="expert">Expert</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block text-[11px] text-slate-400 mb-1">
-                            Breakable Robot Parts
-                          </label>
-                          <button
-                            onClick={() =>
-                              updateProgression({
-                                ...prog,
-                                destructiblePartsEnabled: !prog.destructiblePartsEnabled,
-                              })
-                            }
-                            className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-left text-white hover:border-slate-500"
-                          >
-                            {prog.destructiblePartsEnabled ? 'On (Arms & Boosters can break)' : 'Off (Simple Mode)'}
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Clear Primary CTA + Simple Secondary Buttons */}
-              <div className="space-y-2.5">
-                <button
-                  onClick={() => launchSoloMatch()}
-                  className="w-full flex items-center justify-center gap-2.5 px-6 py-4 rounded-xl bg-amber-500 text-slate-950 font-bold text-base hover:bg-amber-400 transition-colors"
-                >
-                  <Play className="w-5 h-5 fill-current" />
-                  Start Match ({GAME_MODES[selectedMode].name})
-                </button>
-                <div className="grid grid-cols-2 gap-3">
-                  <button
-                    onClick={() => launchSoloMatch('training')}
-                    className="py-3 px-4 rounded-xl bg-[#131822] border border-slate-700 text-slate-200 font-semibold text-xs sm:text-sm hover:border-slate-500"
-                  >
-                    Practice Solo
-                  </button>
-                  <button
-                    onClick={() => {
-                      soundEngine.playUiClick();
-                      setActiveTab('multiplayer');
-                    }}
-                    className="py-3 px-4 rounded-xl bg-[#131822] border border-cyan-500/40 text-cyan-300 font-semibold text-xs sm:text-sm hover:border-cyan-400"
-                  >
-                    Play Online with Friends
-                  </button>
-                </div>
-              </div>
-            </div>
           </div>
         )}
 
@@ -1463,40 +1268,34 @@ export default function App() {
           </div>
         )}
 
-        {/* REWARDS, BATTLE PASS & RANKED TAB */}
+        {/* REWARDS, DAILY MISSIONS & RANKED LADDER TAB */}
         {activeTab === 'missions' && (
-          <div className="space-y-6">
-            {/* Top Row: Daily Supply Crate + 8-Tier Season Pass */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 sm:gap-6">
-              <div className="sm:col-span-5 lg:col-span-4 bg-[#131822] border border-slate-800 rounded-xl p-5 sm:p-6 flex flex-col justify-between gap-4">
-                <div className="space-y-2">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
+            {/* Left Column: Daily Supply Crate + Daily Missions */}
+            <div className="lg:col-span-7 space-y-5">
+              <div className="bg-[#131822] border border-slate-800 rounded-xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1.5">
                   <div className="flex items-center gap-2 font-display text-xl font-bold text-white">
                     <Gift className="w-5 h-5 text-amber-400" />
                     Daily Supply Crate
                   </div>
                   <p className="text-xs text-slate-400">
-                    Open your hangar crate once per day for bonus Coins and Season XP. Consecutive claims increase your streak bonus.
+                    Open your hangar crate once per day for bonus Coins and XP. Streaks increase your coin drop.
                   </p>
-                </div>
-                <div className="bg-[#0B0E14] border border-slate-800 rounded-lg p-4 flex items-center justify-between">
-                  <div>
-                    <div className="text-xs text-slate-400">Active Streak</div>
-                    <div className="font-mono-num text-xl font-bold text-amber-400 flex items-center gap-1.5">
-                      <Flame className="w-4 h-4 text-orange-400" />
-                      {prog.loginStreak} {prog.loginStreak === 1 ? 'Day' : 'Days'}
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <div className="text-xs text-slate-400">Next Crate</div>
-                    <div className="font-mono-num text-sm font-bold text-white">
-                      +{150 + Math.min(5, prog.loginStreak + 1) * 50}c
-                    </div>
+                  <div className="flex items-center gap-4 text-xs pt-1">
+                    <span className="font-mono-num font-bold text-amber-400 flex items-center gap-1">
+                      <Flame className="w-3.5 h-3.5 text-orange-400" />
+                      {prog.loginStreak} {prog.loginStreak === 1 ? 'Day' : 'Days'} Streak
+                    </span>
+                    <span className="font-mono-num text-slate-300">
+                      Next: +{150 + Math.min(5, prog.loginStreak + 1) * 50}c
+                    </span>
                   </div>
                 </div>
                 <button
                   disabled={!dailyAvailable}
                   onClick={handleClaimDailyCrate}
-                  className={`w-full py-3 rounded-xl font-bold text-sm transition-colors ${
+                  className={`px-5 py-3 rounded-xl font-bold text-sm transition-colors whitespace-nowrap shrink-0 ${
                     dailyAvailable
                       ? 'bg-amber-500 text-slate-950 hover:bg-amber-400'
                       : 'bg-slate-900 border border-slate-800 text-slate-500'
@@ -1506,69 +1305,8 @@ export default function App() {
                 </button>
               </div>
 
-              <div className="sm:col-span-7 lg:col-span-8 bg-[#131822] border border-slate-800 rounded-xl p-5 sm:p-6 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 font-display text-xl font-bold text-white">
-                    <Award className="w-5 h-5 text-cyan-400" />
-                    Season 1 Battle Pass: Rise of the Machines
-                  </div>
-                  <span className="font-mono-num text-xs font-bold text-cyan-400">
-                    {prog.seasonXp} / 2,650 Season XP
-                  </span>
-                </div>
-                <div className="h-2.5 bg-[#0B0E14] border border-slate-800 rounded-full overflow-hidden">
-                  <div
-                    style={{ width: `${Math.min(100, Math.round((prog.seasonXp / 2650) * 100))}%` }}
-                    className="h-full bg-cyan-500 transition-all"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
-                  {SEASON_PASS_TIERS.map((tier) => {
-                    const unlocked = prog.seasonXp >= tier.xpRequired;
-                    const claimed = prog.claimedPassTiers.includes(tier.tier);
-                    return (
-                      <div
-                        key={tier.tier}
-                        className={`rounded-xl border p-3 flex flex-col justify-between gap-2 ${
-                          claimed
-                            ? 'bg-emerald-500/10 border-emerald-500/40'
-                            : unlocked
-                            ? 'bg-amber-500/10 border-amber-500/60'
-                            : 'bg-[#0B0E14] border-slate-800'
-                        }`}
-                      >
-                        <div>
-                          <div className="flex items-center justify-between text-[11px] font-mono-num text-slate-400">
-                            <span>Tier {tier.tier}</span>
-                            <span>{tier.xpRequired} XP</span>
-                          </div>
-                          <div className="text-xs font-bold text-white mt-1">{tier.label}</div>
-                        </div>
-                        <button
-                          disabled={!unlocked || claimed}
-                          onClick={() => handleClaimPassTier(tier.tier)}
-                          className={`w-full py-1.5 rounded-lg text-[11px] font-bold ${
-                            claimed
-                              ? 'bg-slate-800 text-emerald-300'
-                              : unlocked
-                              ? 'bg-amber-500 text-slate-950 hover:bg-amber-400'
-                              : 'bg-slate-900 text-slate-500'
-                          }`}
-                        >
-                          {claimed ? 'Claimed' : unlocked ? 'Claim Reward' : 'Locked'}
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {/* Bottom Row: Missions & Rank / Achievements */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 sm:gap-6">
-              <div className="sm:col-span-6 lg:col-span-7 bg-[#131822] border border-slate-800 rounded-xl p-5 sm:p-6 space-y-4">
-                <h2 className="font-display text-xl font-bold text-white">Daily Combat & Demolition Missions</h2>
+              <div className="bg-[#131822] border border-slate-800 rounded-xl p-5 sm:p-6 space-y-4">
+                <h2 className="font-display text-xl font-bold text-white">Daily Combat &amp; Demolition Missions</h2>
                 <div className="space-y-3">
                   {prog.missions.map((m) => {
                     const pct = Math.min(100, Math.round((m.progress / m.target) * 100));
@@ -1605,8 +1343,9 @@ export default function App() {
                   })}
                 </div>
               </div>
+            </div>
 
-              <div className="sm:col-span-6 lg:col-span-5 space-y-5">
+            <div className="lg:col-span-5 space-y-5">
                 <div className="bg-[#131822] border border-slate-800 rounded-xl p-6 space-y-4">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 font-display text-xl font-bold text-white">
@@ -1754,245 +1493,359 @@ export default function App() {
                   </div>
                 </div>
               </div>
-            </div>
           </div>
         )}
 
-        {/* SETTINGS TAB */}
+        {/* SETTINGS TAB — Left Rail + Workspace Layout */}
         {activeTab === 'settings' && (
-          <div className="space-y-6">
-            <ControlsEditorPanel
-              controls={prog.controls}
-              onChange={(nextControls) =>
-                updateProgression({
-                  ...prog,
-                  controls: nextControls,
-                  showTouchControls:
-                    nextControls.mode === 'touch'
-                      ? true
-                      : nextControls.mode === 'desktop'
-                      ? false
-                      : prog.showTouchControls,
-                })
-              }
-            />
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
-              <div className="bg-[#131822] border border-slate-800 rounded-xl p-6 space-y-5">
-                <h2 className="font-display text-2xl font-bold text-white">Game Settings</h2>
-
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label className="block text-xs text-slate-400">Player Callsign</label>
-                    <span className="text-[11px] text-slate-400">
-                      {prog.nameCustomized ? 'Locked (1-time used)' : '1 customization left'}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-3 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white">
-                    <span className="font-semibold flex items-center gap-2 truncate">
-                      {prog.playerName}
-                      {prog.nameCustomized && <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
-                    </span>
-                    {!prog.nameCustomized && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          soundEngine.playUiClick();
-                          setActiveTab('profile');
-                        }}
-                        className="px-2.5 py-1 rounded bg-amber-500 text-slate-950 text-xs font-bold hover:bg-amber-400 whitespace-nowrap shrink-0"
-                      >
-                        Customize Once
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs text-slate-400 mb-1.5">Graphics Quality</label>
-                    <select
-                      value={prog.graphicsQuality}
-                      onChange={(e) =>
-                        updateProgression({
-                          ...prog,
-                          graphicsQuality: e.target.value as 'low' | 'medium' | 'high',
-                        })
-                      }
-                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Left Settings Rail */}
+            <aside className="lg:col-span-3 bg-[#131822] border border-slate-800 rounded-xl p-3 flex lg:flex-col justify-between gap-4">
+              <div className="flex lg:flex-col gap-1.5 overflow-x-auto">
+                {(
+                  [
+                    { id: 'controls', label: 'In-Match HUD & Controls', icon: Sliders },
+                    { id: 'display', label: 'Display & Audio', icon: Volume2 },
+                    { id: 'privacy', label: 'Privacy & Account', icon: ShieldCheck },
+                    { id: 'builds', label: 'Android & PC Builds', icon: Smartphone },
+                  ] as const
+                ).map((item) => {
+                  const Icon = item.icon;
+                  const active = settingsSection === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playUiClick();
+                        setSettingsSection(item.id);
+                      }}
+                      className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg text-left text-xs font-display font-bold whitespace-nowrap transition-colors ${
+                        active
+                          ? 'bg-amber-500 text-slate-950'
+                          : 'bg-[#0B0E14] text-slate-300 hover:bg-slate-800 hover:text-white'
+                      }`}
                     >
-                      <option value="low">Low (Faster / Battery Saver)</option>
-                      <option value="medium">Medium (Balanced)</option>
-                      <option value="high">High (Best Visuals)</option>
-                    </select>
-                  </div>
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="hidden lg:block border-t border-slate-800 pt-3 px-1 space-y-2 text-xs">
+                <div className="flex items-center gap-2 text-slate-400">
+                  <Globe className="w-3.5 h-3.5 text-cyan-400" />
+                  <span>Region: <strong className="text-slate-200">{prog.profileRegion}</strong></span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playUiClick();
+                    setActiveTab('profile');
+                  }}
+                  className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-[#0B0E14] border border-slate-800 hover:border-amber-500/60 text-slate-200"
+                >
+                  <span className="truncate font-semibold">{prog.playerName}</span>
+                  <span className="font-mono-num text-[10px] text-cyan-300">#{prog.gameId}</span>
+                </button>
+              </div>
+            </aside>
+
+            {/* Right Active Settings Workspace */}
+            <div className="lg:col-span-9 space-y-5">
+              {settingsSection === 'controls' && (
+                <ControlsEditorPanel
+                  controls={prog.controls}
+                  onChange={(nextControls) =>
+                    updateProgression({
+                      ...prog,
+                      controls: nextControls,
+                      showTouchControls:
+                        nextControls.mode === 'touch'
+                          ? true
+                          : nextControls.mode === 'desktop'
+                          ? false
+                          : prog.showTouchControls,
+                    })
+                  }
+                />
+              )}
+
+              {settingsSection === 'display' && (
+                <div className="bg-[#131822] border border-slate-800 rounded-xl p-6 space-y-5">
+                  <h2 className="font-display text-2xl font-bold text-white">Display &amp; Audio</h2>
+
                   <div>
-                    <label className="block text-xs text-slate-400 mb-1.5">
-                      Sound Volume ({Math.round(prog.soundVolume * 100)}%)
-                    </label>
-                    <input
-                      type="range"
-                      min={0}
-                      max={1}
-                      step={0.05}
-                      value={prog.soundVolume}
-                      onChange={(e) =>
-                        updateProgression({ ...prog, soundVolume: Number(e.target.value) })
-                      }
-                      className="w-full accent-amber-500 mt-2"
-                    />
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block text-xs text-slate-400">Player Callsign</label>
+                      <span className="text-[11px] text-slate-400">
+                        {prog.nameCustomized ? 'Locked (1-time used)' : '1 customization left'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-3 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white">
+                      <span className="font-semibold flex items-center gap-2 truncate">
+                        {prog.playerName}
+                        {prog.nameCustomized && <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
+                      </span>
+                      {!prog.nameCustomized && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playUiClick();
+                            setActiveTab('profile');
+                          }}
+                          className="px-2.5 py-1 rounded bg-amber-500 text-slate-950 text-xs font-bold hover:bg-amber-400 whitespace-nowrap shrink-0"
+                        >
+                          Customize Once
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
 
-                <div className="flex flex-col gap-3 pt-2">
-                  <label className="flex items-center gap-3 text-sm text-slate-200 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={prog.destructiblePartsEnabled}
-                      onChange={(e) =>
-                        updateProgression({ ...prog, destructiblePartsEnabled: e.target.checked })
-                      }
-                      className="rounded bg-slate-900 border-slate-700 text-amber-500"
-                    />
-                    Enable Breakable Robot Arms & Boosters
-                  </label>
-                </div>
-              </div>
-
-            {/* Privacy & Online Safety Controls */}
-            <div className="bg-[#131822] border border-slate-800 rounded-xl p-6 space-y-5">
-              <div>
-                <h2 className="font-display text-2xl font-bold text-white flex items-center gap-2">
-                  <ShieldCheck className="w-5 h-5 text-emerald-400" />
-                  Privacy & Online Safety
-                </h2>
-                <p className="text-xs text-slate-400 mt-1">
-                  Control what other players see online and manage your saved game data.
-                </p>
-              </div>
-
-              <div className="flex flex-col gap-3.5">
-                <label className="flex items-start gap-3 text-sm text-slate-200 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={prog.privacy.anonymousOnlineName}
-                    onChange={(e) =>
-                      updateProgression({
-                        ...prog,
-                        privacy: { ...prog.privacy, anonymousOnlineName: e.target.checked },
-                      })
-                    }
-                    className="rounded bg-slate-900 border-slate-700 text-emerald-500 mt-0.5"
-                  />
-                  <span>
-                    <span className="font-semibold text-white block">Use Anonymous Name Online</span>
-                    <span className="text-xs text-slate-400">
-                      Shows a random alias ({getOnlineDisplayName({ ...prog, privacy: { ...prog.privacy, anonymousOnlineName: true } })}) instead of your player name in online rooms.
-                    </span>
-                  </span>
-                </label>
-
-                <label className="flex items-start gap-3 text-sm text-slate-200 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={prog.privacy.streamerMode}
-                    onChange={(e) =>
-                      updateProgression({
-                        ...prog,
-                        privacy: { ...prog.privacy, streamerMode: e.target.checked },
-                      })
-                    }
-                    className="rounded bg-slate-900 border-slate-700 text-emerald-500 mt-0.5"
-                  />
-                  <span>
-                    <span className="font-semibold text-white block">Hide Room Codes & Player Names</span>
-                    <span className="text-xs text-slate-400">
-                      Masks private room codes and hides other players' names on your screen.
-                    </span>
-                  </span>
-                </label>
-
-                <label className="flex items-start gap-3 text-sm text-slate-200 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={prog.privacy.allowPublicMatchmaking}
-                    onChange={(e) =>
-                      updateProgression({
-                        ...prog,
-                        privacy: { ...prog.privacy, allowPublicMatchmaking: e.target.checked },
-                      })
-                    }
-                    className="rounded bg-slate-900 border-slate-700 text-emerald-500 mt-0.5"
-                  />
-                  <span>
-                    <span className="font-semibold text-white block">Allow Public Matchmaking</span>
-                    <span className="text-xs text-slate-400">
-                      Turn off if you only want to join private rooms by code with friends.
-                    </span>
-                  </span>
-                </label>
-              </div>
-
-              {prog.privacy.blockedNames.length > 0 && (
-                <div className="border-t border-slate-800 pt-4 space-y-2">
-                  <div className="text-xs font-semibold text-slate-300">
-                    Muted / Blocked Pilots ({prog.privacy.blockedNames.length})
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {prog.privacy.blockedNames.map((name) => (
-                      <button
-                        key={name}
-                        onClick={() => toggleBlockName(name)}
-                        className="px-2.5 py-1 rounded bg-slate-900 border border-slate-700 text-xs text-slate-300 hover:border-red-500/60"
-                        title="Click to unmute"
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs text-slate-400 mb-1.5">Graphics Quality</label>
+                      <select
+                        value={prog.graphicsQuality}
+                        onChange={(e) =>
+                          updateProgression({
+                            ...prog,
+                            graphicsQuality: e.target.value as 'low' | 'medium' | 'high',
+                          })
+                        }
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
                       >
-                        {name} ×
-                      </button>
-                    ))}
+                        <option value="low">Low (Faster / Battery Saver)</option>
+                        <option value="medium">Medium (Balanced)</option>
+                        <option value="high">High (Best Visuals)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs text-slate-400 mb-1.5">
+                        Sound Volume ({Math.round(prog.soundVolume * 100)}%)
+                      </label>
+                      <input
+                        type="range"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={prog.soundVolume}
+                        onChange={(e) =>
+                          updateProgression({ ...prog, soundVolume: Number(e.target.value) })
+                        }
+                        className="w-full accent-amber-500 mt-2"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-3 pt-2">
+                    <label className="flex items-center gap-3 text-sm text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={prog.destructiblePartsEnabled}
+                        onChange={(e) =>
+                          updateProgression({ ...prog, destructiblePartsEnabled: e.target.checked })
+                        }
+                        className="rounded bg-slate-900 border-slate-700 text-amber-500"
+                      />
+                      Enable Breakable Robot Arms &amp; Boosters
+                    </label>
+                    <label className="flex items-center gap-3 text-sm text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={showRankInLobby}
+                        onChange={(e) => toggleShowRankInLobby(e.target.checked)}
+                        className="rounded bg-slate-900 border-slate-700 text-amber-500"
+                      />
+                      Display Rank Tier in Main Lobby Header
+                    </label>
                   </div>
                 </div>
               )}
 
-              <div className="border-t border-slate-800 pt-4 flex flex-wrap items-center justify-between gap-3">
-                <div className="text-xs text-slate-400">
-                  {authUser
-                    ? `Progress is linked to ${authUser.email || 'your Google account'} and cached locally.`
-                    : 'Playing as a local Guest Profile. Link a Google account in Profile to connect and sync progress across devices.'}
-                </div>
-                {!confirmResetSave ? (
-                  <button
-                    onClick={() => setConfirmResetSave(true)}
-                    className="px-3.5 py-2 rounded-lg bg-slate-900 border border-red-500/40 text-xs font-semibold text-red-300 hover:bg-red-500/10"
-                  >
-                    Clear Local Save Data
-                  </button>
-                ) : (
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => {
-                        const fresh = resetLocalProgression();
-                        setProg(fresh);
-                        setConfirmResetSave(false);
-                        showToast('Local save data cleared and reset.');
-                      }}
-                      className="px-3.5 py-2 rounded-lg bg-red-600 text-white text-xs font-bold hover:bg-red-500"
-                    >
-                      Confirm Wipe
-                    </button>
-                    <button
-                      onClick={() => setConfirmResetSave(false)}
-                      className="px-3 py-2 rounded-lg bg-slate-800 text-xs text-slate-300"
-                    >
-                      Cancel
-                    </button>
+              {settingsSection === 'privacy' && (
+                <div className="bg-[#131822] border border-slate-800 rounded-xl p-6 space-y-5">
+                  <div>
+                    <h2 className="font-display text-2xl font-bold text-white flex items-center gap-2">
+                      <ShieldCheck className="w-5 h-5 text-emerald-400" />
+                      Privacy &amp; Online Safety
+                    </h2>
+                    <p className="text-xs text-slate-400 mt-1">
+                      Control what other players see online and manage your saved game data.
+                    </p>
                   </div>
-                )}
-              </div>
-            </div>
+
+                  <div className="flex flex-col gap-3.5">
+                    <label className="flex items-start gap-3 text-sm text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={prog.privacy.anonymousOnlineName}
+                        onChange={(e) =>
+                          updateProgression({
+                            ...prog,
+                            privacy: { ...prog.privacy, anonymousOnlineName: e.target.checked },
+                          })
+                        }
+                        className="rounded bg-slate-900 border-slate-700 text-emerald-500 mt-0.5"
+                      />
+                      <span>
+                        <span className="font-semibold text-white block">Use Anonymous Name Online</span>
+                        <span className="text-xs text-slate-400">
+                          Shows a random alias ({getOnlineDisplayName({ ...prog, privacy: { ...prog.privacy, anonymousOnlineName: true } })}) instead of your player name in online rooms.
+                        </span>
+                      </span>
+                    </label>
+
+                    <label className="flex items-start gap-3 text-sm text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={prog.privacy.streamerMode}
+                        onChange={(e) =>
+                          updateProgression({
+                            ...prog,
+                            privacy: { ...prog.privacy, streamerMode: e.target.checked },
+                          })
+                        }
+                        className="rounded bg-slate-900 border-slate-700 text-emerald-500 mt-0.5"
+                      />
+                      <span>
+                        <span className="font-semibold text-white block">Hide Room Codes &amp; Player Names</span>
+                        <span className="text-xs text-slate-400">
+                          Masks private room codes and hides other players' names on your screen.
+                        </span>
+                      </span>
+                    </label>
+
+                    <label className="flex items-start gap-3 text-sm text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={prog.privacy.allowPublicMatchmaking}
+                        onChange={(e) =>
+                          updateProgression({
+                            ...prog,
+                            privacy: { ...prog.privacy, allowPublicMatchmaking: e.target.checked },
+                          })
+                        }
+                        className="rounded bg-slate-900 border-slate-700 text-emerald-500 mt-0.5"
+                      />
+                      <span>
+                        <span className="font-semibold text-white block">Allow Public Matchmaking</span>
+                        <span className="text-xs text-slate-400">
+                          Turn off if you only want to join private rooms by code with friends.
+                        </span>
+                      </span>
+                    </label>
+                  </div>
+
+                  {prog.privacy.blockedNames.length > 0 && (
+                    <div className="border-t border-slate-800 pt-4 space-y-2">
+                      <div className="text-xs font-semibold text-slate-300">
+                        Muted / Blocked Pilots ({prog.privacy.blockedNames.length})
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {prog.privacy.blockedNames.map((name) => (
+                          <button
+                            key={name}
+                            onClick={() => toggleBlockName(name)}
+                            className="px-2.5 py-1 rounded bg-slate-900 border border-slate-700 text-xs text-slate-300 hover:border-red-500/60"
+                            title="Click to unmute"
+                          >
+                            {name} ×
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="border-t border-slate-800 pt-4 flex flex-wrap items-center justify-between gap-3">
+                    <div className="text-xs text-slate-400">
+                      {authUser
+                        ? `Progress is linked to ${authUser.email || 'your Google account'} and cached locally.`
+                        : 'Playing as a local Guest Profile. Link a Google account in Profile to connect and sync progress across devices.'}
+                    </div>
+                    {!confirmResetSave ? (
+                      <button
+                        onClick={() => setConfirmResetSave(true)}
+                        className="px-3.5 py-2 rounded-lg bg-slate-900 border border-red-500/40 text-xs font-semibold text-red-300 hover:bg-red-500/10"
+                      >
+                        Clear Local Save Data
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => {
+                            const fresh = resetLocalProgression();
+                            setProg(fresh);
+                            setConfirmResetSave(false);
+                            showToast('Local save data cleared and reset.');
+                          }}
+                          className="px-3.5 py-2 rounded-lg bg-red-600 text-white text-xs font-bold hover:bg-red-500"
+                        >
+                          Confirm Wipe
+                        </button>
+                        <button
+                          onClick={() => setConfirmResetSave(false)}
+                          className="px-3 py-2 rounded-lg bg-slate-800 text-xs text-slate-300"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {settingsSection === 'builds' && (
+                <div className="bg-[#131822] border border-slate-800 rounded-xl p-6 space-y-4">
+                  <div>
+                    <h2 className="font-display text-xl font-bold text-white">
+                      Android Tablet APK &amp; PC Software Builds
+                    </h2>
+                    <p className="text-xs text-slate-400 mt-1">
+                      Packaging configurations and app icons are included in this project so you can export standalone Android APKs and Windows/Mac desktop installers.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                    <div className="bg-[#0B0E14] border border-slate-800 rounded-lg p-4 space-y-2">
+                      <div className="font-bold text-cyan-300 flex items-center gap-1.5">
+                        <Smartphone className="w-4 h-4" />
+                        Android / Tablet (.apk / .aab)
+                      </div>
+                      <p className="text-slate-400 leading-relaxed">
+                        Configured with <strong className="text-slate-200">Capacitor</strong> and{' '}
+                        <strong className="text-slate-200">Bubblewrap TWA</strong> in horizontal landscape mode with full 512px maskable icons.
+                      </p>
+                      <pre className="bg-slate-900 border border-slate-800 rounded p-2.5 font-mono-num text-[11px] text-slate-200 overflow-x-auto">
+{`npm install @capacitor/core @capacitor/android
+npx cap add android
+npm run android:sync
+npx cap open android`}
+                      </pre>
+                    </div>
+                    <div className="bg-[#0B0E14] border border-slate-800 rounded-lg p-4 space-y-2">
+                      <div className="font-bold text-amber-300 flex items-center gap-1.5">
+                        <Monitor className="w-4 h-4" />
+                        Windows (.exe) &amp; macOS (.dmg)
+                      </div>
+                      <p className="text-slate-400 leading-relaxed">
+                        Configured with <strong className="text-slate-200">Electron</strong> and{' '}
+                        <strong className="text-slate-200">electron-builder</strong> pointing to the live multiplayer server.
+                      </p>
+                      <pre className="bg-slate-900 border border-slate-800 rounded p-2.5 font-mono-num text-[11px] text-slate-200 overflow-x-auto">
+{`npm install -D electron electron-builder
+npm run desktop:win
+npm run desktop:mac`}
+                      </pre>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
       </main>
+      <OfflineIndicator />
     </div>
   );
 }

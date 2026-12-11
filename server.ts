@@ -459,7 +459,9 @@ function checkRateLimit(ws: WebSocket, isRoomOp: boolean): boolean {
 
 function isOriginAllowed(req: http.IncomingMessage): boolean {
   const originHeader = req.headers.origin;
-  if (!originHeader) return true;
+  if (!originHeader || originHeader === 'null' || originHeader.startsWith('capacitor://') || originHeader.startsWith('app://')) {
+    return true;
+  }
   try {
     const originHost = new URL(originHeader).hostname.toLowerCase();
     const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || '');

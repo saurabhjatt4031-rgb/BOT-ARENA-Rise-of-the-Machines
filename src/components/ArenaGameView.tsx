@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  ArrowUp,
   Bomb,
   Camera,
   Crosshair,
@@ -8,6 +9,7 @@ import {
   Flame,
   Gamepad2,
   HeartPulse,
+  HelpCircle,
   Maximize2,
   Pause,
   RefreshCw,
@@ -15,9 +17,11 @@ import {
   Shield,
   ShieldCheck,
   Skull,
+  Sparkles,
   Swords,
   Volume2,
   VolumeX,
+  X,
   Zap,
 } from 'lucide-react';
 import {
@@ -92,6 +96,7 @@ export function ArenaGameView({
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [paused, setPaused] = useState(false);
   const [editingControls, setEditingControls] = useState(false);
+  const [showControlsHelp, setShowControlsHelp] = useState(false);
 
   const [detectedTouch, setDetectedTouch] = useState<boolean>(() =>
     typeof window !== 'undefined' &&
@@ -196,18 +201,21 @@ export function ArenaGameView({
     localEngineRef.current = engine;
     if (engineRefOut) engineRefOut.current = engine;
 
-    const onEsc = (e: KeyboardEvent) => {
+    const onKey = (e: KeyboardEvent) => {
       if (e.code === 'Escape') {
+        setShowControlsHelp(false);
         setPaused((p) => {
           if (p) setEditingControls(false);
           return !p;
         });
+      } else if (e.code === 'KeyH') {
+        setShowControlsHelp((v) => !v);
       }
     };
-    window.addEventListener('keydown', onEsc);
+    window.addEventListener('keydown', onKey);
 
     return () => {
-      window.removeEventListener('keydown', onEsc);
+      window.removeEventListener('keydown', onKey);
       engine.dispose();
       localEngineRef.current = null;
       if (engineRefOut) engineRefOut.current = null;
@@ -260,22 +268,28 @@ export function ArenaGameView({
   };
 
   const defaults = createDefaultControls();
+  const baseScale =
+    controls.touchButtonSize === 'compact'
+      ? 0.78
+      : controls.touchButtonSize === 'large'
+      ? 1.02
+      : 0.88;
+  const hudOpacity = Math.min(1, Math.max(0.2, controls.hudOpacity ?? 0.78));
+
+  const isControlVisible = (id: TouchControlId) => !controls.touchHidden?.[id];
+
   const getTouchStyle = (id: TouchControlId) => {
     const pos = controls.touchPositions[id] ?? defaults.touchPositions[id];
     const x = controls.touchLeftHanded ? 100 - pos.x : pos.x;
+    const partScale = controls.touchScales?.[id] ?? 1;
+    const partOpacity = controls.touchOpacities?.[id] ?? controls.touchOpacity;
     return {
       left: `${x}%`,
       top: `${pos.y}%`,
-      opacity: controls.touchOpacity,
+      opacity: Math.min(1, Math.max(0.15, partOpacity)),
+      transform: `translate(-50%, -50%) scale(${(baseScale * partScale).toFixed(2)})`,
     };
   };
-
-  const sizeScale =
-    controls.touchButtonSize === 'compact'
-      ? 'scale-90'
-      : controls.touchButtonSize === 'large'
-      ? 'scale-110'
-      : 'scale-100';
 
   const kb = controls.keyBindings;
 
@@ -334,6 +348,29 @@ export function ArenaGameView({
             </div>
           </div>
         </>
+      )}
+
+      {/* Optical Tactical Scope Overlay (ADS) */}
+      {hud?.isScoped && !hud?.matchOutcome && (hud?.respawnTimer ?? 0) <= 0 && !hud?.skyDropping && (
+        <div
+          className="pointer-events-none fixed inset-0 z-10 flex items-center justify-center"
+          style={{
+            background:
+              'radial-gradient(circle at center, transparent 28%, rgba(4, 9, 18, 0.45) 56%, rgba(2, 6, 14, 0.86) 100%)',
+          }}
+        >
+          <div className="relative w-64 h-64 sm:w-80 sm:h-80 rounded-full border border-sky-400/50 flex items-center justify-center">
+            <div className="absolute inset-3 rounded-full border border-sky-300/20" />
+            {/* Horizontal & Vertical Hairlines */}
+            <div className="absolute left-0 right-1/2 mr-5 h-px bg-sky-300/45" />
+            <div className="absolute right-0 left-1/2 ml-5 h-px bg-sky-300/45" />
+            <div className="absolute top-0 bottom-1/2 mb-5 w-px bg-sky-300/45" />
+            <div className="absolute bottom-0 top-1/2 mt-5 w-px bg-sky-300/45" />
+            <div className="absolute -bottom-7 px-2.5 py-0.5 rounded bg-slate-950/85 border border-sky-400/50 text-[10px] font-mono-num font-bold text-sky-300 tracking-wider">
+              ADS {hud.scopeZoom.toFixed(1)}x
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Dynamic Spread & Headshot Crosshair */}
@@ -414,8 +451,9 @@ export function ArenaGameView({
       {/* Top Scoreboard & Match Timer */}
       {hud && (
         <div
-          className={`pointer-events-none fixed top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-3 sm:gap-4 bg-[#0B0E14]/92 border rounded-lg px-4 py-2 transition-colors ${
-            hud.intensityWarning ? 'border-red-500/80' : 'border-slate-700/80'
+          style={{ opacity: hudOpacity }}
+          className={`pointer-events-none fixed top-2.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2.5 sm:gap-3.5 bg-[#0B0E14]/55 border rounded-lg px-3 py-1 transition-colors ${
+            hud.intensityWarning ? 'border-red-500/80' : 'border-slate-700/70'
           }`}
         >
           {modeCfg.teamBased ? (
@@ -516,11 +554,14 @@ export function ArenaGameView({
 
       {/* Top-Left Mini-Map Radar & Teammate Status */}
       {hud && (
-        <div className="pointer-events-none fixed top-3 left-3 z-20 flex flex-col gap-1.5">
-          <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-[#0B0E14]/92 border border-slate-700 relative overflow-hidden">
-            <div className="absolute inset-2.5 rounded-full border border-slate-700/60" />
-            <div className="absolute left-1/2 top-0 bottom-0 w-px bg-slate-800" />
-            <div className="absolute top-1/2 left-0 right-0 h-px bg-slate-800" />
+        <div
+          style={{ opacity: hudOpacity }}
+          className="pointer-events-none fixed top-2.5 left-2.5 z-20 flex flex-col gap-1"
+        >
+          <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-[#0B0E14]/55 border border-slate-700/80 relative overflow-hidden">
+            <div className="absolute inset-2 rounded-full border border-slate-700/50" />
+            <div className="absolute left-1/2 top-0 bottom-0 w-px bg-slate-800/80" />
+            <div className="absolute top-1/2 left-0 right-0 h-px bg-slate-800/80" />
             {(launchConfig.mode === 'royale' || launchConfig.mode === 'lastbot') && (
               <div
                 style={{
@@ -552,24 +593,24 @@ export function ArenaGameView({
                     style={{ left: `${px}%`, top: `${py}%` }}
                     className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full ${
                       a.isPlayer
-                        ? 'w-2.5 h-2.5 bg-white ring-2 ring-cyan-400'
+                        ? 'w-2 h-2 bg-white ring-2 ring-cyan-400'
                         : a.isBoss
-                        ? 'w-3 h-3 bg-amber-500'
+                        ? 'w-2.5 h-2.5 bg-amber-500'
                         : a.team === 'blue'
-                        ? 'w-2 h-2 bg-cyan-400'
-                        : 'w-2 h-2 bg-red-500'
+                        ? 'w-1.5 h-1.5 bg-cyan-400'
+                        : 'w-1.5 h-1.5 bg-red-500'
                     }`}
                   />
                 );
               })}
           </div>
-          <div className="bg-[#0B0E14]/92 border border-slate-800 rounded px-2 py-0.5 text-[11px] text-slate-300 font-mono-num">
+          <div className="bg-[#0B0E14]/55 border border-slate-800/80 rounded px-1.5 py-0.5 text-[10px] text-slate-300 font-mono-num">
             K {hud.kills} · D {hud.deaths} · A {hud.assists} · HS {hud.headshots}
           </div>
 
           {/* Live Blue Squad Status */}
           {modeCfg.teamBased && blueSquad.length > 0 && (
-            <div className="hidden sm:flex flex-col gap-1 bg-[#0B0E14]/90 border border-slate-800 rounded-lg p-2 w-44">
+            <div className="hidden sm:flex flex-col gap-1 bg-[#0B0E14]/55 border border-slate-800/80 rounded-lg p-1.5 w-40">
               <div className="text-[10px] font-bold text-cyan-400 tracking-wide">BLUE TEAM STATUS</div>
               {blueSquad.map((mate) => {
                 const hpPct = mate.alive ? Math.max(0, Math.round((mate.hp / Math.max(1, mate.maxHp)) * 100)) : 0;
@@ -602,29 +643,45 @@ export function ArenaGameView({
       )}
 
       {/* Top-Right Controls & Kill Feed */}
-      <div className="fixed top-3 right-3 z-20 flex flex-col items-end gap-2">
-        <div className="flex items-center gap-1.5 sm:gap-2">
+      <div className="fixed top-2.5 right-2.5 z-20 flex flex-col items-end gap-1.5">
+        <div style={{ opacity: Math.max(0.55, hudOpacity) }} className="flex items-center gap-1 sm:gap-1.5">
           {touchActive && (
             <button
               onClick={requestHorizontalFullscreen}
-              className="p-2 rounded-lg bg-[#0B0E14]/90 border border-slate-700 text-cyan-300 hover:border-cyan-500/70"
+              className="p-1.5 rounded-lg bg-[#0B0E14]/60 border border-slate-700/80 text-cyan-300 hover:border-cyan-500/70"
               title="Fullscreen Horizontal"
             >
-              <Maximize2 className="w-4 h-4" />
+              <Maximize2 className="w-3.5 h-3.5" />
             </button>
           )}
           <button
-            onClick={() => localEngineRef.current?.cycleCameraMode()}
-            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg bg-[#0B0E14]/90 border border-slate-700 text-xs font-semibold text-cyan-300 hover:border-cyan-500/70"
-            title={`Switch Camera (${formatKeyCodeLabel(kb.camera)})`}
+            type="button"
+            onClick={() => {
+              soundEngine.playUiClick();
+              setShowControlsHelp((v) => !v);
+            }}
+            className={`flex items-center gap-1 px-2 py-1.5 rounded-lg border text-[11px] font-bold transition-colors ${
+              showControlsHelp
+                ? 'bg-cyan-500 border-cyan-300 text-slate-950'
+                : 'bg-[#0B0E14]/60 border-slate-700/80 text-cyan-300 hover:border-cyan-400'
+            }`}
+            title="Show Controls Guide (Press H)"
           >
-            <Camera className="w-4 h-4" />
+            <HelpCircle className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Controls</span>
+          </button>
+          <button
+            onClick={() => localEngineRef.current?.cycleCameraMode()}
+            className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-[#0B0E14]/60 border border-slate-700/80 text-[11px] font-semibold text-cyan-300 hover:border-cyan-500/70"
+            title={`Switch Camera View (${formatKeyCodeLabel(kb.camera)})`}
+          >
+            <Camera className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">
               {hud?.cameraMode === 'shoulder'
-                ? 'Camera: Close'
+                ? 'Close'
                 : hud?.cameraMode === 'tactical'
-                ? 'Camera: Top'
-                : 'Camera: Normal'}
+                ? 'Top'
+                : 'Normal'}
             </span>
           </button>
           <button
@@ -632,29 +689,30 @@ export function ArenaGameView({
               soundEngine.playUiClick();
               onToggleMute();
             }}
-            className="p-2 rounded-lg bg-[#0B0E14]/90 border border-slate-700 text-slate-200 hover:border-slate-500"
+            className="p-1.5 rounded-lg bg-[#0B0E14]/60 border border-slate-700/80 text-slate-200 hover:border-slate-500"
             title={muted ? 'Unmute Audio' : 'Mute Audio'}
           >
-            {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
           </button>
           <button
             onClick={() => {
               soundEngine.playUiClick();
+              setShowControlsHelp(false);
               setPaused((p) => !p);
             }}
-            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg bg-[#0B0E14]/90 border border-slate-700 text-xs font-semibold text-slate-100 hover:border-slate-500"
+            className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-[#0B0E14]/60 border border-slate-700/80 text-[11px] font-semibold text-slate-100 hover:border-slate-500"
           >
-            <Pause className="w-4 h-4" />
+            <Pause className="w-3.5 h-3.5" />
             Menu
           </button>
         </div>
 
         {hud && hud.killFeed.length > 0 && (
-          <div className="pointer-events-none flex flex-col gap-1 items-end mt-1">
+          <div style={{ opacity: hudOpacity }} className="pointer-events-none flex flex-col gap-1 items-end mt-0.5">
             {hud.killFeed.map((item) => (
               <div
                 key={item.id}
-                className="bg-[#0B0E14]/92 border border-slate-800 rounded px-2.5 py-1 text-[11px] flex items-center gap-1.5"
+                className="bg-[#0B0E14]/55 border border-slate-800/80 rounded px-2 py-0.5 text-[10px] flex items-center gap-1.5"
               >
                 <span className={item.killerTeam === 'blue' ? 'text-cyan-400 font-semibold' : 'text-red-400 font-semibold'}>
                   {item.killer}
@@ -732,6 +790,12 @@ export function ArenaGameView({
                   ))}
                 </div>
               </div>
+            </div>
+
+            <div className="border-t border-slate-800 pt-2 text-center text-[11px] text-slate-300">
+              {touchActive
+                ? 'Tip: Left stick drives · Swipe open screen to aim · Hold & drag FIRE to shoot · Tap SCOPE to zoom'
+                : `Quick Controls: ${formatKeyCodeLabel(kb.forward)}/${formatKeyCodeLabel(kb.left)}/${formatKeyCodeLabel(kb.backward)}/${formatKeyCodeLabel(kb.right)} Drive · Left-Click Shoot · ${formatKeyCodeLabel(kb.scope || 'KeyV')} Scope · ${formatKeyCodeLabel(kb.ability)} Skill · ${formatKeyCodeLabel(kb.ultimate)} Super`}
             </div>
           </div>
         </div>
@@ -942,69 +1006,23 @@ export function ArenaGameView({
         </div>
       )}
 
-      {/* Touch TDM Tactical Strip (Swap / Reload / Grenade) */}
-      {hud && touchActive && !paused && !portraitBlocked && !hud.matchOutcome && (
-        <div
-          style={{ opacity: controls.touchOpacity }}
-          className="fixed bottom-[86px] left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5"
-        >
-          <button
-            type="button"
-            onTouchStart={(e) => {
-              e.stopPropagation();
-              localEngineRef.current?.triggerTouchAction('swap');
-            }}
-            onClick={() => localEngineRef.current?.triggerTouchAction('swap')}
-            className="px-2.5 py-1.5 rounded-lg bg-[#0B0E14]/92 border border-cyan-500/60 text-[10px] font-bold text-cyan-300 active:scale-95"
-          >
-            {hud.weaponSlot === 'primary' ? 'PRI -> SEC' : 'SEC -> PRI'}
-          </button>
-          <button
-            type="button"
-            onTouchStart={(e) => {
-              e.stopPropagation();
-              localEngineRef.current?.triggerTouchAction('reload');
-            }}
-            onClick={() => localEngineRef.current?.triggerTouchAction('reload')}
-            className="px-2.5 py-1.5 rounded-lg bg-[#0B0E14]/92 border border-amber-500/60 text-[10px] font-bold text-amber-300 active:scale-95 flex items-center gap-1"
-          >
-            <RefreshCw className="w-3 h-3" />
-            {hud.reloading ? `${Math.round(hud.reloadProgress * 100)}%` : `${hud.ammoInMag}/${hud.magSize}`}
-          </button>
-          <button
-            type="button"
-            onTouchStart={(e) => {
-              e.stopPropagation();
-              localEngineRef.current?.triggerTouchAction('grenade');
-            }}
-            onClick={() => localEngineRef.current?.triggerTouchAction('grenade')}
-            className={`px-2.5 py-1.5 rounded-lg bg-[#0B0E14]/92 border text-[10px] font-bold active:scale-95 flex items-center gap-1 ${
-              hud.grenades > 0 && hud.grenadeCooldown <= 0
-                ? 'border-orange-500/70 text-orange-300'
-                : 'border-slate-700 text-slate-500'
-            }`}
-          >
-            <Bomb className="w-3 h-3" /> {hud.grenades}
-          </button>
-        </div>
-      )}
-
-      {/* Bottom HUD: Health, Armor, Weapon & Ammo, Grenades, Skills */}
+      {/* Bottom HUD: Health, Shield, Weapon & Ammo, Abilities */}
       {hud && !hud.matchOutcome && (
         <div
-          className={`pointer-events-none fixed left-1/2 -translate-x-1/2 z-20 flex flex-col gap-1.5 ${
-            touchActive ? 'bottom-2 w-[min(470px,54vw)]' : 'bottom-4 w-[min(860px,96vw)]'
+          style={{ opacity: hudOpacity }}
+          className={`pointer-events-none fixed left-1/2 -translate-x-1/2 z-20 flex flex-col gap-1 ${
+            touchActive ? 'bottom-1.5 w-[min(320px,42vw)]' : 'bottom-2.5 w-[min(760px,92vw)]'
           }`}
         >
-          {/* Active PowerUp / Skill / Damaged Parts Notices */}
-          <div className="flex items-center justify-center gap-2 text-[11px] flex-wrap">
+          {/* Active Buff / Skill / Damaged Parts Notices */}
+          <div className="flex items-center justify-center gap-1.5 text-[10px] flex-wrap">
             {hud.isSprinting && (
-              <span className="bg-[#0B0E14]/95 border border-cyan-500/60 rounded px-2 py-0.5 font-semibold text-cyan-300">
-                SPRINTING
+              <span className="bg-[#0B0E14]/65 border border-cyan-500/60 rounded px-1.5 py-0.5 font-semibold text-cyan-300">
+                TURBO DRIVE
               </span>
             )}
             {hud.skillActive && (
-              <span className="bg-[#0B0E14]/95 border border-cyan-400/70 rounded px-2.5 py-0.5 font-semibold text-cyan-300 flex items-center gap-1.5">
+              <span className="bg-[#0B0E14]/65 border border-cyan-400/70 rounded px-2 py-0.5 font-semibold text-cyan-300 flex items-center gap-1">
                 <SkillIcon className="w-3 h-3 shrink-0" />
                 <span>{hud.skillName}</span>
                 <span className="font-mono-num">{hud.skillActiveRemaining.toFixed(1)}s</span>
@@ -1016,31 +1034,31 @@ export function ArenaGameView({
               </span>
             )}
             {hud.activePowerUp && (
-              <span className="bg-[#0B0E14]/95 border border-amber-500/70 rounded px-2.5 py-0.5 font-semibold text-amber-300">
+              <span className="bg-[#0B0E14]/65 border border-amber-500/70 rounded px-2 py-0.5 font-semibold text-amber-300">
                 {POWERUP_INFO[hud.activePowerUp].short} · {hud.activePowerUpTimer.toFixed(1)}s
               </span>
             )}
             {(hud.parts.leftArmDamaged || hud.parts.rightArmDamaged || hud.parts.boosterDamaged) && (
-              <span className="bg-[#0B0E14]/95 border border-red-500/70 rounded px-2.5 py-0.5 font-semibold text-red-300">
-                Damaged Parts — Visit Green Repair Pad
+              <span className="bg-[#0B0E14]/65 border border-red-500/70 rounded px-2 py-0.5 font-semibold text-red-300">
+                Damaged Armor — Drive over Green Repair Pad
               </span>
             )}
           </div>
 
           <div
-            className={`bg-[#0B0E14]/92 border border-slate-700/80 rounded-xl flex flex-wrap items-center justify-between ${
-              touchActive ? 'px-3 py-2 gap-2.5' : 'px-4 py-2.5 gap-3'
+            className={`tactical-chamfer-sm bg-[#0B0E14]/55 border border-slate-700/75 flex flex-wrap items-center justify-between ${
+              touchActive ? 'px-2.5 py-1 gap-1.5' : 'px-3 py-1.5 gap-2.5'
             }`}
           >
             {/* Health & Armor */}
-            <div className="flex-1 min-w-[160px] space-y-1">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-display font-bold text-white">{cls.name}</span>
-                <span className="font-mono-num text-slate-200">
-                  HP {hud.hp}/{hud.maxHp} · ARMOR {hud.shield}
+            <div className="flex-1 min-w-[120px] space-y-0.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-display font-bold text-white truncate">{cls.name}</span>
+                <span className="font-mono-num text-slate-200 shrink-0 ml-1">
+                  HP {hud.hp}/{hud.maxHp} · SH {hud.shield}
                 </span>
               </div>
-              <div className="h-2 bg-slate-800 rounded overflow-hidden">
+              <div className="h-1.5 bg-slate-800/90 rounded overflow-hidden">
                 <div
                   style={{ width: `${Math.max(0, (hud.hp / hud.maxHp) * 100)}%` }}
                   className={`h-full transition-all duration-75 ${
@@ -1048,7 +1066,7 @@ export function ArenaGameView({
                   }`}
                 />
               </div>
-              <div className="h-1.5 bg-slate-800 rounded overflow-hidden">
+              <div className="h-1 bg-slate-800/90 rounded overflow-hidden">
                 <div
                   style={{ width: `${Math.min(100, (hud.shield / Math.max(1, hud.maxShield)) * 100)}%` }}
                   className="h-full bg-cyan-400 transition-all duration-75"
@@ -1056,56 +1074,96 @@ export function ArenaGameView({
               </div>
             </div>
 
-            {/* Weapon, Ammo & Reload Readout */}
-            <div className="bg-slate-900/95 border border-slate-700 rounded-lg px-3 py-1.5 flex items-center gap-3">
+            {/* Weapon, Ammo & Clickable Slot Switcher */}
+            <button
+              type="button"
+              onClick={() => localEngineRef.current?.triggerTouchAction('swap')}
+              className="pointer-events-auto text-left bg-slate-900/65 hover:bg-slate-800/80 border border-slate-700/80 hover:border-amber-400/70 rounded-lg px-2 py-1 flex items-center gap-2 transition-colors"
+              title="Click or press 1 / 2 / Tab to switch weapon"
+            >
               <div>
-                <div className="flex items-center gap-1.5 text-[10px] font-bold">
+                <div className="flex items-center gap-1 text-[9px] font-bold">
                   <span
-                    className={`px-1 rounded ${
+                    className={`px-1 py-0.2 rounded ${
                       hud.weaponSlot === 'primary' ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-400'
                     }`}
                   >
                     1
                   </span>
                   <span
-                    className={`px-1 rounded ${
+                    className={`px-1 py-0.2 rounded ${
                       hud.weaponSlot === 'secondary' ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-400'
                     }`}
                   >
                     2
                   </span>
-                  <span className="text-cyan-300 truncate max-w-[120px]">{hud.weaponName}</span>
+                  <span className="text-cyan-300 truncate max-w-[100px]">{hud.weaponName}</span>
                 </div>
-                <div className="font-mono-num text-sm font-black text-white mt-0.5">
+                <div className="font-mono-num text-xs font-black text-white mt-0.5 flex items-center gap-1.5">
                   {hud.reloading ? (
-                    <span className="text-amber-300">RELOADING...</span>
+                    <span className="text-amber-300">RELOAD...</span>
                   ) : (
                     <>
-                      <span className={hud.ammoInMag <= Math.ceil(hud.magSize * 0.25) ? 'text-red-400' : 'text-white'}>
-                        {hud.ammoInMag}
+                      <span>
+                        <span className={hud.ammoInMag <= Math.ceil(hud.magSize * 0.25) ? 'text-red-400' : 'text-white'}>
+                          {hud.ammoInMag}
+                        </span>
+                        <span className="text-slate-400 text-[10px]">
+                          /{hud.magSize} · {hud.reserveAmmo}
+                        </span>
                       </span>
-                      <span className="text-slate-500 text-xs">
-                        /{hud.magSize} | {hud.reserveAmmo}
-                      </span>
+                      {hud.ammoInMag <= Math.ceil(hud.magSize * 0.25) && (
+                        <span className="text-[8px] font-bold px-1 py-0.2 rounded bg-red-500/25 text-red-300">
+                          [R]
+                        </span>
+                      )}
                     </>
                   )}
                 </div>
               </div>
-            </div>
+            </button>
 
-            {/* Desktop Ability, Grenade & Cooldown Slots */}
+            {/* Desktop Clear Ability & Action Key Slots */}
             {!touchActive && (
               <div className="flex items-center gap-1.5 text-xs">
-                <div className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-center min-w-[60px]">
-                  <div className="text-[10px] text-slate-400">G · Frag</div>
-                  <div className="font-mono-num font-bold text-orange-300">
-                    {hud.grenadeCooldown > 0 ? `${hud.grenadeCooldown.toFixed(1)}s` : `${hud.grenades}`}
+                <div
+                  className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-center min-w-[58px]"
+                  title="Throw Frag Grenade (Press G)"
+                >
+                  <div className="text-[10px] text-slate-400 flex items-center justify-center gap-1">
+                    <Bomb className="w-2.5 h-2.5 text-orange-400" /> G
+                  </div>
+                  <div className="font-mono-num font-bold text-orange-300 text-[11px]">
+                    {hud.grenadeCooldown > 0 ? `${hud.grenadeCooldown.toFixed(1)}s` : `FRAG ${hud.grenades}`}
                   </div>
                 </div>
-                <div className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-center min-w-[64px]">
-                  <div className="text-[10px] text-slate-400">RMB</div>
-                  <div className="font-mono-num font-semibold text-amber-300">
-                    {hud.secondaryCooldown > 0 ? `${hud.secondaryCooldown.toFixed(1)}s` : 'Alt'}
+                <button
+                  type="button"
+                  onClick={() => localEngineRef.current?.toggleScope()}
+                  className={`pointer-events-auto border rounded-lg px-2.5 py-1.5 text-center min-w-[64px] transition-colors cursor-pointer ${
+                    hud.isScoped
+                      ? 'bg-sky-500/25 border-sky-400 text-sky-200'
+                      : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-sky-400/60'
+                  }`}
+                  title={`Zoom Scope (${formatKeyCodeLabel(kb.scope || 'KeyV')} or Middle Mouse)`}
+                >
+                  <div className="text-[10px] text-slate-400 flex items-center justify-center gap-1">
+                    <Crosshair className="w-2.5 h-2.5 text-sky-400" />
+                    {formatKeyCodeLabel(kb.scope || 'KeyV')}
+                  </div>
+                  <div className="font-mono-num font-bold text-sky-300 text-[11px]">
+                    {hud.isScoped ? `${hud.scopeZoom.toFixed(1)}x` : 'SCOPE'}
+                  </div>
+                </button>
+                <div
+                  className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-center min-w-[64px]"
+                  title="Secondary Power Shot (Right Click)"
+                >
+                  <div className="text-[10px] text-slate-400 flex items-center justify-center gap-1">
+                    <Sparkles className="w-2.5 h-2.5 text-amber-400" /> RMB
+                  </div>
+                  <div className="font-mono-num font-semibold text-amber-300 text-[11px]">
+                    {hud.secondaryCooldown > 0 ? `${hud.secondaryCooldown.toFixed(1)}s` : 'POWER'}
                   </div>
                 </div>
                 <button
@@ -1119,7 +1177,7 @@ export function ArenaGameView({
                       ? 'bg-slate-900/80 border-slate-700 text-slate-400 cursor-not-allowed'
                       : 'bg-cyan-600/25 border-cyan-400/80 text-cyan-200 hover:bg-cyan-500/35 cursor-pointer'
                   }`}
-                  title={`${hud.skillName} (${formatKeyCodeLabel(kb.ability)})`}
+                  title={`${hud.skillName} (Press ${formatKeyCodeLabel(kb.ability)})`}
                 >
                   {hud.skillActive && (
                     <div
@@ -1131,7 +1189,7 @@ export function ArenaGameView({
                     <SkillIcon className="w-3 h-3 shrink-0" />
                     <span>{formatKeyCodeLabel(kb.ability)} · {hud.skillName}</span>
                   </div>
-                  <div className="relative z-10 font-mono-num font-bold text-xs">
+                  <div className="relative z-10 font-mono-num font-bold text-[11px]">
                     {hud.skillActive
                       ? activeClassId === 'titan' && hud.skillShieldHp > 0
                         ? `${hud.skillActiveRemaining.toFixed(1)}s · ${Math.ceil(hud.skillShieldHp)}HP`
@@ -1139,60 +1197,65 @@ export function ArenaGameView({
                       : hud.abilityCooldown > 0
                       ? `${hud.abilityCooldown.toFixed(1)}s`
                       : hud.isTeamPrepActive
-                      ? 'LOCKED'
+                      ? 'WAIT'
                       : hud.respawnTimer > 0
-                      ? 'DEAD'
+                      ? 'KO'
                       : 'READY'}
                   </div>
                 </button>
-                <div className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-center min-w-[58px]">
+                <div
+                  className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-center min-w-[58px]"
+                  title={`Boost Dash (Press ${formatKeyCodeLabel(kb.dash)})`}
+                >
                   <div className="text-[10px] text-slate-400">
-                    {formatKeyCodeLabel(kb.dash)} · Dash
+                    {formatKeyCodeLabel(kb.dash)} · DASH
                   </div>
-                  <div className="font-mono-num font-semibold text-white">
+                  <div className="font-mono-num font-semibold text-white text-[11px]">
                     {hud.dashCharges}/{hud.maxDashCharges}
                   </div>
                 </div>
-                <div
-                  className={`border rounded-lg px-2.5 py-1.5 text-center min-w-[68px] ${
+                <button
+                  type="button"
+                  disabled={skillBlocked || hud.ultCharge < 100 || hud.ultActive}
+                  onClick={() => localEngineRef.current?.triggerTouchAction('ult')}
+                  className={`pointer-events-auto border rounded-lg px-2.5 py-1.5 text-center min-w-[68px] transition-colors ${
                     hud.ultCharge >= 100 || hud.ultActive
-                      ? 'bg-amber-500/20 border-amber-400 text-amber-300'
-                      : 'bg-slate-900 border-slate-700 text-slate-300'
+                      ? 'bg-amber-500/25 border-amber-400 text-amber-300 cursor-pointer'
+                      : 'bg-slate-900 border-slate-700 text-slate-400'
                   }`}
+                  title={`Super Power (Press ${formatKeyCodeLabel(kb.ultimate)} at 100%)`}
                 >
-                  <div className="text-[10px] flex items-center justify-center gap-1">
-                    <Zap className="w-3 h-3" /> {formatKeyCodeLabel(kb.ultimate)}
+                  <div className="text-[10px] flex items-center justify-center gap-1 font-semibold">
+                    <Zap className="w-3 h-3" /> {formatKeyCodeLabel(kb.ultimate)} · SUPER
                   </div>
-                  <div className="font-mono-num font-bold">
-                    {hud.ultActive ? `${hud.ultRemaining.toFixed(1)}s` : `${hud.ultCharge}%`}
+                  <div className="font-mono-num font-bold text-[11px]">
+                    {hud.ultActive
+                      ? `${hud.ultRemaining.toFixed(1)}s`
+                      : hud.ultCharge >= 100
+                      ? 'READY!'
+                      : `${hud.ultCharge}%`}
                   </div>
-                </div>
+                </button>
               </div>
             )}
 
             {/* Compact Touch Status Indicators */}
             {touchActive && (
-              <div className="flex items-center gap-1.5 text-[10px] font-mono-num">
-                <span className="px-2 py-1 rounded bg-slate-900 border border-slate-700 text-cyan-300 flex items-center gap-1">
-                  <SkillIcon className="w-3 h-3 shrink-0" />
+              <div className="flex items-center gap-1 text-[9px] font-mono-num">
+                <span className="px-1.5 py-0.5 rounded bg-slate-900/70 border border-slate-700/80 text-cyan-300 flex items-center gap-1">
+                  <SkillIcon className="w-2.5 h-2.5 shrink-0" />
                   {hud.skillActive
                     ? `${hud.skillActiveRemaining.toFixed(1)}s`
                     : hud.abilityCooldown > 0
                     ? `${hud.abilityCooldown.toFixed(0)}s`
-                    : 'READY'}
+                    : 'SKILL'}
                 </span>
-                <span className="px-2 py-1 rounded bg-slate-900 border border-slate-700 text-amber-300 font-bold">
-                  Ult {hud.ultActive ? `${hud.ultRemaining.toFixed(0)}s` : `${hud.ultCharge}%`}
+                <span className="px-1.5 py-0.5 rounded bg-slate-900/70 border border-slate-700/80 text-amber-300 font-bold">
+                  {hud.ultActive ? `${hud.ultRemaining.toFixed(0)}s` : `${hud.ultCharge}%`}
                 </span>
               </div>
             )}
           </div>
-
-          {!touchActive && (
-            <div className="text-center text-[11px] text-slate-400">
-              Move: {formatKeyCodeLabel(kb.forward)}/{formatKeyCodeLabel(kb.left)}/{formatKeyCodeLabel(kb.backward)}/{formatKeyCodeLabel(kb.right)} · Sprint: Shift · Reload: R · Swap: 1/2/Tab · Frag: G · Skill: {formatKeyCodeLabel(kb.ability)} · Super: {formatKeyCodeLabel(kb.ultimate)} · Menu: Esc
-            </div>
-          )}
         </div>
       )}
 
@@ -1243,279 +1306,441 @@ export function ArenaGameView({
           />
 
           {/* Customizable Virtual Move Joystick */}
-          <div
-            style={getTouchStyle('move')}
-            className={`fixed -translate-x-1/2 -translate-y-1/2 z-30 w-28 h-28 rounded-full bg-slate-900/70 border-2 border-cyan-400/50 flex items-center justify-center touch-none ${sizeScale}`}
-            onTouchStart={(e) => {
-              e.stopPropagation();
-              const t = e.changedTouches[0];
-              if (!t) return;
-              moveTouchIdRef.current = t.identifier;
-              stickOriginRef.current = { x: t.clientX, y: t.clientY };
-              setStickKnob({ x: 0, y: 0 });
-            }}
-            onTouchMove={(e) => {
-              e.stopPropagation();
-              if (moveTouchIdRef.current === null || !stickOriginRef.current) return;
-              for (let i = 0; i < e.changedTouches.length; i++) {
-                const t = e.changedTouches[i];
-                if (t.identifier === moveTouchIdRef.current) {
-                  const dx = Math.max(-1, Math.min(1, (t.clientX - stickOriginRef.current.x) / 42));
-                  const dy = Math.max(-1, Math.min(1, (t.clientY - stickOriginRef.current.y) / 42));
-                  setStickKnob({ x: dx * 28, y: dy * 28 });
-                  localEngineRef.current?.setTouchMove(dx, dy);
-                }
-              }
-            }}
-            onTouchEnd={(e) => {
-              e.stopPropagation();
-              for (let i = 0; i < e.changedTouches.length; i++) {
-                if (e.changedTouches[i].identifier === moveTouchIdRef.current) {
-                  moveTouchIdRef.current = null;
-                  stickOriginRef.current = null;
-                  setStickKnob({ x: 0, y: 0 });
-                  localEngineRef.current?.setTouchMove(0, 0);
-                }
-              }
-            }}
-            onTouchCancel={(e) => {
-              e.stopPropagation();
-              moveTouchIdRef.current = null;
-              stickOriginRef.current = null;
-              setStickKnob({ x: 0, y: 0 });
-              localEngineRef.current?.setTouchMove(0, 0);
-            }}
-          >
+          {isControlVisible('move') && (
             <div
-              style={{ transform: `translate(${stickKnob.x}px, ${stickKnob.y}px)` }}
-              className="w-11 h-11 rounded-full bg-cyan-400/65 border-2 border-white/80 pointer-events-none"
-            />
-          </div>
+              style={getTouchStyle('move')}
+              className="fixed z-30 w-20 h-20 rounded-full bg-slate-950/35 border border-cyan-400/55 flex items-center justify-center touch-none"
+              onTouchStart={(e) => {
+                e.stopPropagation();
+                const t = e.changedTouches[0];
+                if (!t) return;
+                moveTouchIdRef.current = t.identifier;
+                stickOriginRef.current = { x: t.clientX, y: t.clientY };
+                setStickKnob({ x: 0, y: 0 });
+              }}
+              onTouchMove={(e) => {
+                e.stopPropagation();
+                if (moveTouchIdRef.current === null || !stickOriginRef.current) return;
+                for (let i = 0; i < e.changedTouches.length; i++) {
+                  const t = e.changedTouches[i];
+                  if (t.identifier === moveTouchIdRef.current) {
+                    const dx = Math.max(-1, Math.min(1, (t.clientX - stickOriginRef.current.x) / 34));
+                    const dy = Math.max(-1, Math.min(1, (t.clientY - stickOriginRef.current.y) / 34));
+                    setStickKnob({ x: dx * 20, y: dy * 20 });
+                    localEngineRef.current?.setTouchMove(dx, dy);
+                  }
+                }
+              }}
+              onTouchEnd={(e) => {
+                e.stopPropagation();
+                for (let i = 0; i < e.changedTouches.length; i++) {
+                  if (e.changedTouches[i].identifier === moveTouchIdRef.current) {
+                    moveTouchIdRef.current = null;
+                    stickOriginRef.current = null;
+                    setStickKnob({ x: 0, y: 0 });
+                    localEngineRef.current?.setTouchMove(0, 0);
+                  }
+                }
+              }}
+              onTouchCancel={(e) => {
+                e.stopPropagation();
+                moveTouchIdRef.current = null;
+                stickOriginRef.current = null;
+                setStickKnob({ x: 0, y: 0 });
+                localEngineRef.current?.setTouchMove(0, 0);
+              }}
+            >
+              <div
+                style={{ transform: `translate(${stickKnob.x}px, ${stickKnob.y}px)` }}
+                className="w-9 h-9 rounded-full bg-cyan-400/55 border border-white/75 pointer-events-none"
+              />
+            </div>
+          )}
 
           {/* Fire & Target Arrow Aim Stick */}
-          <div
-            style={getTouchStyle('fire')}
-            onTouchStart={(e) => {
-              e.stopPropagation();
-              const t = e.changedTouches[0];
-              if (!t) return;
-              fireTouchIdRef.current = t.identifier;
-              fireOriginRef.current = { x: t.clientX, y: t.clientY };
-              fireLastRef.current = { x: t.clientX, y: t.clientY };
-              setFireKnob({ x: 0, y: 0 });
-              localEngineRef.current?.setTouchFire(true);
-              localEngineRef.current?.setTouchFireSteer(0, 0);
-            }}
-            onTouchMove={(e) => {
-              e.stopPropagation();
-              if (fireTouchIdRef.current === null || !fireOriginRef.current || !fireLastRef.current) return;
-              for (let i = 0; i < e.changedTouches.length; i++) {
-                const t = e.changedTouches[i];
-                if (t.identifier === fireTouchIdRef.current) {
-                  const dx = t.clientX - fireLastRef.current.x;
-                  const dy = t.clientY - fireLastRef.current.y;
-                  fireLastRef.current = { x: t.clientX, y: t.clientY };
-
-                  // 1:1 direct target arrow steering as thumb drags across FIRE button
-                  localEngineRef.current?.addTouchAim(dx * 1.4, dy * 1.35);
-
-                  // Continuous rim steer if thumb holds toward edge of FIRE pad
-                  const ox = (t.clientX - fireOriginRef.current.x) / 36;
-                  const oy = (t.clientY - fireOriginRef.current.y) / 36;
-                  const mag = Math.hypot(ox, oy);
-                  const nx = mag > 1 ? ox / mag : ox;
-                  const ny = mag > 1 ? oy / mag : oy;
-                  setFireKnob({ x: nx * 22, y: ny * 22 });
-
-                  const steerX = Math.abs(nx) > 0.35 ? nx : 0;
-                  const steerY = Math.abs(ny) > 0.35 ? ny : 0;
-                  localEngineRef.current?.setTouchFireSteer(steerX, steerY);
-                }
-              }
-            }}
-            onTouchEnd={(e) => {
-              e.stopPropagation();
-              for (let i = 0; i < e.changedTouches.length; i++) {
-                if (e.changedTouches[i].identifier === fireTouchIdRef.current) {
-                  fireTouchIdRef.current = null;
-                  fireOriginRef.current = null;
-                  fireLastRef.current = null;
-                  setFireKnob({ x: 0, y: 0 });
-                  localEngineRef.current?.setTouchFire(false);
-                  localEngineRef.current?.setTouchFireSteer(0, 0);
-                }
-              }
-            }}
-            onTouchCancel={(e) => {
-              e.stopPropagation();
-              fireTouchIdRef.current = null;
-              fireOriginRef.current = null;
-              fireLastRef.current = null;
-              setFireKnob({ x: 0, y: 0 });
-              localEngineRef.current?.setTouchFire(false);
-              localEngineRef.current?.setTouchFireSteer(0, 0);
-            }}
-            onMouseDown={(e) => {
-              fireOriginRef.current = { x: e.clientX, y: e.clientY };
-              fireLastRef.current = { x: e.clientX, y: e.clientY };
-              localEngineRef.current?.setTouchFire(true);
-            }}
-            onMouseMove={(e) => {
-              if (!fireLastRef.current || !fireOriginRef.current || e.buttons !== 1) return;
-              const dx = e.clientX - fireLastRef.current.x;
-              const dy = e.clientY - fireLastRef.current.y;
-              fireLastRef.current = { x: e.clientX, y: e.clientY };
-              localEngineRef.current?.addTouchAim(dx * 1.4, dy * 1.35);
-              const ox = Math.max(-1, Math.min(1, (e.clientX - fireOriginRef.current.x) / 36));
-              const oy = Math.max(-1, Math.min(1, (e.clientY - fireOriginRef.current.y) / 36));
-              setFireKnob({ x: ox * 22, y: oy * 22 });
-            }}
-            onMouseUp={() => {
-              fireOriginRef.current = null;
-              fireLastRef.current = null;
-              setFireKnob({ x: 0, y: 0 });
-              localEngineRef.current?.setTouchFire(false);
-              localEngineRef.current?.setTouchFireSteer(0, 0);
-            }}
-            className={`fixed -translate-x-1/2 -translate-y-1/2 z-30 w-20 h-20 rounded-full bg-amber-500/25 border-2 border-amber-400/80 flex items-center justify-center touch-none ${sizeScale}`}
-            title="Hold & drag to steer target arrow and shoot"
-          >
+          {isControlVisible('fire') && (
             <div
-              style={{ transform: `translate(${fireKnob.x}px, ${fireKnob.y}px)` }}
-              className="w-12 h-12 rounded-full bg-amber-500 border-2 border-amber-100 text-slate-950 font-black text-[10px] flex flex-col items-center justify-center leading-none pointer-events-none"
+              style={getTouchStyle('fire')}
+              onTouchStart={(e) => {
+                e.stopPropagation();
+                const t = e.changedTouches[0];
+                if (!t) return;
+                fireTouchIdRef.current = t.identifier;
+                fireOriginRef.current = { x: t.clientX, y: t.clientY };
+                fireLastRef.current = { x: t.clientX, y: t.clientY };
+                setFireKnob({ x: 0, y: 0 });
+                localEngineRef.current?.setTouchFire(true);
+                localEngineRef.current?.setTouchFireSteer(0, 0);
+              }}
+              onTouchMove={(e) => {
+                e.stopPropagation();
+                if (fireTouchIdRef.current === null || !fireOriginRef.current || !fireLastRef.current) return;
+                for (let i = 0; i < e.changedTouches.length; i++) {
+                  const t = e.changedTouches[i];
+                  if (t.identifier === fireTouchIdRef.current) {
+                    const dx = t.clientX - fireLastRef.current.x;
+                    const dy = t.clientY - fireLastRef.current.y;
+                    fireLastRef.current = { x: t.clientX, y: t.clientY };
+
+                    const effDx = Math.abs(dx) > 0.5 ? dx : 0;
+                    const effDy = Math.abs(dy) > 0.5 ? dy : 0;
+                    if (effDx !== 0 || effDy !== 0) {
+                      localEngineRef.current?.addTouchAim(effDx * 0.62, effDy * 0.58);
+                    }
+
+                    const ox = (t.clientX - fireOriginRef.current.x) / 34;
+                    const oy = (t.clientY - fireOriginRef.current.y) / 34;
+                    const mag = Math.hypot(ox, oy);
+                    const nx = mag > 1 ? ox / mag : ox;
+                    const ny = mag > 1 ? oy / mag : oy;
+                    setFireKnob({ x: nx * 16, y: ny * 16 });
+
+                    const steerX = Math.abs(nx) > 0.55 ? (nx - Math.sign(nx) * 0.55) * 1.4 : 0;
+                    const steerY = Math.abs(ny) > 0.55 ? (ny - Math.sign(ny) * 0.55) * 1.4 : 0;
+                    localEngineRef.current?.setTouchFireSteer(steerX, steerY);
+                  }
+                }
+              }}
+              onTouchEnd={(e) => {
+                e.stopPropagation();
+                for (let i = 0; i < e.changedTouches.length; i++) {
+                  if (e.changedTouches[i].identifier === fireTouchIdRef.current) {
+                    fireTouchIdRef.current = null;
+                    fireOriginRef.current = null;
+                    fireLastRef.current = null;
+                    setFireKnob({ x: 0, y: 0 });
+                    localEngineRef.current?.setTouchFire(false);
+                    localEngineRef.current?.setTouchFireSteer(0, 0);
+                  }
+                }
+              }}
+              onTouchCancel={(e) => {
+                e.stopPropagation();
+                fireTouchIdRef.current = null;
+                fireOriginRef.current = null;
+                fireLastRef.current = null;
+                setFireKnob({ x: 0, y: 0 });
+                localEngineRef.current?.setTouchFire(false);
+                localEngineRef.current?.setTouchFireSteer(0, 0);
+              }}
+              onMouseDown={(e) => {
+                fireOriginRef.current = { x: e.clientX, y: e.clientY };
+                fireLastRef.current = { x: e.clientX, y: e.clientY };
+                localEngineRef.current?.setTouchFire(true);
+              }}
+              onMouseMove={(e) => {
+                if (!fireLastRef.current || !fireOriginRef.current || e.buttons !== 1) return;
+                const dx = e.clientX - fireLastRef.current.x;
+                const dy = e.clientY - fireLastRef.current.y;
+                fireLastRef.current = { x: e.clientX, y: e.clientY };
+                const effDx = Math.abs(dx) > 0.5 ? dx : 0;
+                const effDy = Math.abs(dy) > 0.5 ? dy : 0;
+                if (effDx !== 0 || effDy !== 0) {
+                  localEngineRef.current?.addTouchAim(effDx * 0.62, effDy * 0.58);
+                }
+                const ox = Math.max(-1, Math.min(1, (e.clientX - fireOriginRef.current.x) / 34));
+                const oy = Math.max(-1, Math.min(1, (e.clientY - fireOriginRef.current.y) / 34));
+                setFireKnob({ x: ox * 16, y: oy * 16 });
+              }}
+              onMouseUp={() => {
+                fireOriginRef.current = null;
+                fireLastRef.current = null;
+                setFireKnob({ x: 0, y: 0 });
+                localEngineRef.current?.setTouchFire(false);
+                localEngineRef.current?.setTouchFireSteer(0, 0);
+              }}
+              className="fixed z-30 w-16 h-16 rounded-full bg-amber-500/20 border border-amber-400/75 flex items-center justify-center touch-none"
+              title="Hold & drag to steer target arrow and shoot"
             >
-              <Crosshair className="w-3.5 h-3.5 mb-0.5" />
-              <span>FIRE</span>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            style={getTouchStyle('alt')}
-            onTouchStart={(e) => {
-              e.stopPropagation();
-              localEngineRef.current?.triggerTouchAction('secondary');
-            }}
-            onClick={() => localEngineRef.current?.triggerTouchAction('secondary')}
-            className={`fixed -translate-x-1/2 -translate-y-1/2 z-30 w-14 h-12 rounded-xl bg-slate-800/90 border border-amber-400/60 text-amber-300 font-bold text-[11px] touch-none active:scale-95 ${sizeScale}`}
-          >
-            {hud && hud.secondaryCooldown > 0 ? `${hud.secondaryCooldown.toFixed(1)}s` : 'ALT'}
-          </button>
-
-          <button
-            type="button"
-            style={getTouchStyle('skill')}
-            disabled={skillBlocked || (hud ? hud.abilityCooldown > 0 || hud.skillActive : false)}
-            onTouchStart={(e) => {
-              e.stopPropagation();
-              localEngineRef.current?.triggerTouchAction('ability');
-            }}
-            onClick={() => localEngineRef.current?.triggerTouchAction('ability')}
-            className={`fixed -translate-x-1/2 -translate-y-1/2 z-30 w-16 h-14 rounded-xl border overflow-hidden flex flex-col items-center justify-center gap-0.5 font-bold text-[10px] touch-none active:scale-95 ${sizeScale} ${
-              hud?.skillActive
-                ? 'bg-cyan-500/35 border-cyan-300 text-white'
-                : skillBlocked || (hud && hud.abilityCooldown > 0)
-                ? 'bg-slate-800/85 border-slate-600 text-slate-400'
-                : 'bg-cyan-600/95 border-cyan-300 text-white'
-            }`}
-          >
-            {hud?.skillActive && (
               <div
-                style={{ width: `${skillDurationPct}%` }}
-                className="absolute bottom-0 left-0 h-1.5 bg-amber-400 transition-all duration-75"
-              />
-            )}
-            <SkillIcon className="w-4 h-4 shrink-0" />
-            <span className="font-mono-num leading-none">
-              {hud?.skillActive
-                ? `${hud.skillActiveRemaining.toFixed(1)}s`
-                : hud && hud.abilityCooldown > 0
-                ? `${hud.abilityCooldown.toFixed(0)}s`
-                : hud?.isTeamPrepActive
-                ? 'LOCK'
-                : hud && hud.respawnTimer > 0
-                ? 'DEAD'
-                : cls.name.toUpperCase()}
-            </span>
-          </button>
+                style={{ transform: `translate(${fireKnob.x}px, ${fireKnob.y}px)` }}
+                className="w-10 h-10 rounded-full bg-amber-500/85 border border-amber-100/85 text-slate-950 font-black text-[9px] flex flex-col items-center justify-center leading-none pointer-events-none"
+              >
+                <Crosshair className="w-3 h-3 mb-0.5" />
+                <span>FIRE</span>
+              </div>
+            </div>
+          )}
 
-          <button
-            type="button"
-            style={getTouchStyle('dash')}
-            onTouchStart={(e) => {
-              e.stopPropagation();
-              localEngineRef.current?.triggerTouchAction('dash');
-            }}
-            onClick={() => localEngineRef.current?.triggerTouchAction('dash')}
-            className={`fixed -translate-x-1/2 -translate-y-1/2 z-30 w-14 h-12 rounded-xl bg-slate-800/90 border border-slate-500 text-white font-bold text-[11px] touch-none active:scale-95 ${sizeScale}`}
-          >
-            DASH {hud ? `${hud.dashCharges}` : ''}
-          </button>
+          {isControlVisible('scope') && (
+            <button
+              type="button"
+              style={getTouchStyle('scope')}
+              onTouchStart={(e) => {
+                e.stopPropagation();
+                localEngineRef.current?.toggleScope();
+              }}
+              onClick={() => localEngineRef.current?.toggleScope()}
+              className={`fixed z-30 w-11 h-10 rounded-xl border font-bold text-[9px] flex flex-col items-center justify-center gap-0.5 touch-none active:brightness-125 ${
+                hud?.isScoped
+                  ? 'bg-sky-500/85 border-sky-200 text-slate-950'
+                  : 'bg-slate-950/55 border-sky-400/55 text-sky-300'
+              }`}
+            >
+              <Crosshair className="w-3 h-3" />
+              <span>{hud?.isScoped ? `${hud.scopeZoom.toFixed(1)}x` : 'SCOPE'}</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            style={getTouchStyle('fly')}
-            onTouchStart={(e) => {
-              e.stopPropagation();
-              if (hud?.skyDropping) {
-                localEngineRef.current?.setTouchDive(true);
-              } else {
-                localEngineRef.current?.triggerTouchAction('jump');
-              }
-            }}
-            onTouchEnd={(e) => {
-              e.stopPropagation();
-              localEngineRef.current?.setTouchDive(false);
-            }}
-            onTouchCancel={(e) => {
-              e.stopPropagation();
-              localEngineRef.current?.setTouchDive(false);
-            }}
-            onClick={() => {
-              if (!hud?.skyDropping) {
-                localEngineRef.current?.triggerTouchAction('jump');
-              }
-            }}
-            className={`fixed -translate-x-1/2 -translate-y-1/2 z-30 w-14 h-12 rounded-xl border font-bold text-[11px] touch-none active:scale-95 ${sizeScale} ${
-              hud?.skyDropping
-                ? 'bg-cyan-600/90 border-cyan-300 text-white'
-                : 'bg-slate-800/90 border-slate-500 text-white'
-            }`}
-          >
-            {hud?.skyDropping ? 'DIVE' : 'FLY'}
-          </button>
+          {isControlVisible('alt') && (
+            <button
+              type="button"
+              style={getTouchStyle('alt')}
+              onTouchStart={(e) => {
+                e.stopPropagation();
+                localEngineRef.current?.triggerTouchAction('secondary');
+              }}
+              onClick={() => localEngineRef.current?.triggerTouchAction('secondary')}
+              className="fixed z-30 w-11 h-10 rounded-xl bg-slate-950/55 border border-amber-400/60 text-amber-300 font-bold text-[9px] flex flex-col items-center justify-center gap-0.5 touch-none active:brightness-125"
+            >
+              <Sparkles className="w-3 h-3" />
+              <span>{hud && hud.secondaryCooldown > 0 ? `${hud.secondaryCooldown.toFixed(1)}s` : 'POWER'}</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            style={getTouchStyle('ult')}
-            onTouchStart={(e) => {
-              e.stopPropagation();
-              localEngineRef.current?.triggerTouchAction('ult');
-            }}
-            onClick={() => localEngineRef.current?.triggerTouchAction('ult')}
-            className={`fixed -translate-x-1/2 -translate-y-1/2 z-30 px-3.5 h-11 rounded-xl border font-bold text-[11px] flex items-center justify-center gap-1 touch-none active:scale-95 ${sizeScale} ${
-              hud && (hud.ultCharge >= 100 || hud.ultActive)
-                ? 'bg-orange-500 border-amber-200 text-slate-950'
-                : 'bg-slate-900/90 border-orange-500/50 text-orange-300'
-            }`}
-          >
-            <Shield className="w-3.5 h-3.5" />
-            {hud ? (hud.ultActive ? 'ON' : `${hud.ultCharge}%`) : 'ULT'}
-          </button>
+          {isControlVisible('skill') && (
+            <button
+              type="button"
+              style={getTouchStyle('skill')}
+              disabled={skillBlocked || (hud ? hud.abilityCooldown > 0 || hud.skillActive : false)}
+              onTouchStart={(e) => {
+                e.stopPropagation();
+                localEngineRef.current?.triggerTouchAction('ability');
+              }}
+              onClick={() => localEngineRef.current?.triggerTouchAction('ability')}
+              className={`fixed z-30 w-12 h-11 rounded-xl border overflow-hidden flex flex-col items-center justify-center gap-0.5 font-bold text-[9px] touch-none active:brightness-125 ${
+                hud?.skillActive
+                  ? 'bg-cyan-500/35 border-cyan-300 text-white'
+                  : skillBlocked || (hud && hud.abilityCooldown > 0)
+                  ? 'bg-slate-900/55 border-slate-600/70 text-slate-400'
+                  : 'bg-cyan-600/65 border-cyan-300/80 text-white'
+              }`}
+            >
+              {hud?.skillActive && (
+                <div
+                  style={{ width: `${skillDurationPct}%` }}
+                  className="absolute bottom-0 left-0 h-1 bg-amber-400 transition-all duration-75"
+                />
+              )}
+              <SkillIcon className="w-3.5 h-3.5 shrink-0" />
+              <span className="font-mono-num leading-none">
+                {hud?.skillActive
+                  ? `${hud.skillActiveRemaining.toFixed(1)}s`
+                  : hud && hud.abilityCooldown > 0
+                  ? `${hud.abilityCooldown.toFixed(0)}s`
+                  : hud?.isTeamPrepActive
+                  ? 'WAIT'
+                  : hud && hud.respawnTimer > 0
+                  ? 'KO'
+                  : 'SKILL'}
+              </span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            style={getTouchStyle('camera')}
-            onTouchStart={(e) => {
-              e.stopPropagation();
-              localEngineRef.current?.cycleCameraMode();
-            }}
-            onClick={() => localEngineRef.current?.cycleCameraMode()}
-            className={`fixed -translate-x-1/2 -translate-y-1/2 z-30 px-2.5 h-10 rounded-xl bg-slate-900/90 border border-cyan-500/60 text-cyan-300 font-bold text-[10px] flex items-center justify-center gap-1 touch-none ${sizeScale}`}
-          >
-            <Camera className="w-3.5 h-3.5" /> CAM
-          </button>
+          {isControlVisible('dash') && (
+            <button
+              type="button"
+              style={getTouchStyle('dash')}
+              onTouchStart={(e) => {
+                e.stopPropagation();
+                localEngineRef.current?.triggerTouchAction('dash');
+              }}
+              onClick={() => localEngineRef.current?.triggerTouchAction('dash')}
+              className="fixed z-30 w-11 h-10 rounded-xl bg-slate-950/55 border border-slate-400/55 text-white font-bold text-[9px] flex flex-col items-center justify-center gap-0.5 touch-none active:brightness-125"
+            >
+              <span>DASH</span>
+              <span className="font-mono-num text-cyan-300 leading-none">{hud ? hud.dashCharges : ''}</span>
+            </button>
+          )}
+
+          {isControlVisible('fly') && (
+            <button
+              type="button"
+              style={getTouchStyle('fly')}
+              onTouchStart={(e) => {
+                e.stopPropagation();
+                if (hud?.skyDropping) {
+                  localEngineRef.current?.setTouchDive(true);
+                } else {
+                  localEngineRef.current?.triggerTouchAction('jump');
+                }
+              }}
+              onTouchEnd={(e) => {
+                e.stopPropagation();
+                localEngineRef.current?.setTouchDive(false);
+              }}
+              onTouchCancel={(e) => {
+                e.stopPropagation();
+                localEngineRef.current?.setTouchDive(false);
+              }}
+              onClick={() => {
+                if (!hud?.skyDropping) {
+                  localEngineRef.current?.triggerTouchAction('jump');
+                }
+              }}
+              className={`fixed z-30 w-11 h-10 rounded-xl border font-bold text-[9px] flex flex-col items-center justify-center gap-0.5 touch-none active:brightness-125 ${
+                hud?.skyDropping
+                  ? 'bg-cyan-600/75 border-cyan-300 text-white'
+                  : 'bg-slate-950/55 border-slate-400/55 text-white'
+              }`}
+            >
+              <ArrowUp className="w-3 h-3" />
+              <span>{hud?.skyDropping ? 'DIVE' : 'JUMP'}</span>
+            </button>
+          )}
+
+          {isControlVisible('ult') && (
+            <button
+              type="button"
+              style={getTouchStyle('ult')}
+              onTouchStart={(e) => {
+                e.stopPropagation();
+                localEngineRef.current?.triggerTouchAction('ult');
+              }}
+              onClick={() => localEngineRef.current?.triggerTouchAction('ult')}
+              className={`fixed z-30 px-2.5 h-9 rounded-xl border font-bold text-[9px] flex items-center justify-center gap-1 touch-none active:brightness-125 ${
+                hud && (hud.ultCharge >= 100 || hud.ultActive)
+                  ? 'bg-amber-500/85 border-amber-200 text-slate-950'
+                  : 'bg-slate-950/55 border-orange-500/55 text-orange-300'
+              }`}
+            >
+              <Zap className="w-3 h-3" />
+              <span>{hud ? (hud.ultActive ? 'ON' : hud.ultCharge >= 100 ? 'SUPER!' : `${hud.ultCharge}%`) : 'SUPER'}</span>
+            </button>
+          )}
+
+          {isControlVisible('camera') && (
+            <button
+              type="button"
+              style={getTouchStyle('camera')}
+              onTouchStart={(e) => {
+                e.stopPropagation();
+                localEngineRef.current?.cycleCameraMode();
+              }}
+              onClick={() => localEngineRef.current?.cycleCameraMode()}
+              className="fixed z-30 px-2 h-8 rounded-xl bg-slate-950/55 border border-cyan-500/55 text-cyan-300 font-bold text-[9px] flex items-center justify-center gap-1 touch-none active:brightness-125"
+            >
+              <Camera className="w-3 h-3" /> VIEW
+            </button>
+          )}
+
+          {isControlVisible('swap') && (
+            <button
+              type="button"
+              style={getTouchStyle('swap')}
+              onTouchStart={(e) => {
+                e.stopPropagation();
+                localEngineRef.current?.triggerTouchAction('swap');
+              }}
+              onClick={() => localEngineRef.current?.triggerTouchAction('swap')}
+              className="fixed z-30 w-11 h-9 rounded-xl bg-slate-950/55 border border-cyan-500/55 text-cyan-200 font-bold text-[9px] flex items-center justify-center gap-1 touch-none active:brightness-125 whitespace-nowrap"
+            >
+              <span>SWAP</span>
+              <span className="px-1 rounded bg-cyan-500/25 text-cyan-300 font-mono-num">
+                {hud ? (hud.weaponSlot === 'primary' ? '1' : '2') : '1'}
+              </span>
+            </button>
+          )}
+
+          {isControlVisible('reload') && (
+            <button
+              type="button"
+              style={getTouchStyle('reload')}
+              onTouchStart={(e) => {
+                e.stopPropagation();
+                localEngineRef.current?.triggerTouchAction('reload');
+              }}
+              onClick={() => localEngineRef.current?.triggerTouchAction('reload')}
+              className={`fixed z-30 w-12 h-9 rounded-xl bg-slate-950/55 border font-bold text-[9px] flex flex-col items-center justify-center leading-none touch-none active:brightness-125 whitespace-nowrap ${
+                hud && hud.ammoInMag <= Math.ceil(hud.magSize * 0.25)
+                  ? 'border-red-400 text-red-300'
+                  : 'border-amber-500/55 text-amber-300'
+              }`}
+            >
+              <RefreshCw className="w-3 h-3 mb-0.5" />
+              <span>
+                {hud?.reloading
+                  ? `${Math.round(hud.reloadProgress * 100)}%`
+                  : hud
+                  ? `${hud.ammoInMag}/${hud.magSize}`
+                  : 'REL'}
+              </span>
+            </button>
+          )}
+
+          {isControlVisible('grenade') && (
+            <button
+              type="button"
+              style={getTouchStyle('grenade')}
+              onTouchStart={(e) => {
+                e.stopPropagation();
+                localEngineRef.current?.triggerTouchAction('grenade');
+              }}
+              onClick={() => localEngineRef.current?.triggerTouchAction('grenade')}
+              className={`fixed z-30 w-11 h-9 rounded-xl bg-slate-950/55 border font-bold text-[9px] flex flex-col items-center justify-center leading-none touch-none active:brightness-125 whitespace-nowrap ${
+                hud && hud.grenades > 0 && hud.grenadeCooldown <= 0
+                  ? 'border-orange-500/65 text-orange-300'
+                  : 'border-slate-700/70 text-slate-400'
+              }`}
+            >
+              <Bomb className="w-3 h-3 mb-0.5" />
+              <span>FRAG {hud ? hud.grenades : 0}</span>
+            </button>
+          )}
         </>
+      )}
+
+      {/* Live Quick Controls Guide Overlay (Toggle via Top-Right "Controls" or Press H) */}
+      {showControlsHelp && !paused && !portraitBlocked && (
+        <div className="fixed top-16 right-3 z-30 w-[min(320px,90vw)] bg-[#0D1322]/96 border border-cyan-400/70 rounded-xl p-3.5 text-xs space-y-2.5 shadow-xl">
+          <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
+            <span className="font-display font-bold text-cyan-300 flex items-center gap-1.5">
+              <Gamepad2 className="w-4 h-4" />
+              {touchActive ? 'Touch Controls Guide' : 'PC Controls (H to close)'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowControlsHelp(false)}
+              className="p-1 rounded bg-slate-800 text-slate-300 hover:text-white"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          {touchActive ? (
+            <div className="space-y-1 text-slate-300">
+              <div><strong className="text-cyan-300">Left Stick</strong> — Drive robot</div>
+              <div><strong className="text-white">Swipe Screen</strong> — Look &amp; Aim</div>
+              <div><strong className="text-amber-300">Hold &amp; Drag FIRE</strong> — Shoot + Steer aim</div>
+              <div><strong className="text-sky-300">SCOPE</strong> — 1.9x Precision Zoom</div>
+              <div><strong className="text-white">JUMP / DASH / POWER</strong> — Hop, Boost, Heavy shot</div>
+              <div><strong className="text-cyan-300">SKILL / SUPER</strong> — Robot special powers</div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-x-2 gap-y-1 text-slate-300">
+              <div><strong className="text-white">{formatKeyCodeLabel(kb.forward)}/{formatKeyCodeLabel(kb.left)}/{formatKeyCodeLabel(kb.backward)}/{formatKeyCodeLabel(kb.right)}</strong> Drive</div>
+              <div><strong className="text-white">Mouse</strong> Aim</div>
+              <div><strong className="text-amber-300">L-Click</strong> Shoot</div>
+              <div><strong className="text-amber-300">R-Click</strong> Power Shot</div>
+              <div><strong className="text-sky-300">{formatKeyCodeLabel(kb.scope || 'KeyV')}</strong> Scope Zoom</div>
+              <div><strong className="text-white">{formatKeyCodeLabel(kb.jump)}</strong> Jump</div>
+              <div><strong className="text-cyan-300">{formatKeyCodeLabel(kb.ability)}</strong> {hud?.skillName || 'Skill'}</div>
+              <div><strong className="text-orange-300">{formatKeyCodeLabel(kb.ultimate)}</strong> Super</div>
+              <div><strong className="text-white">R / 1-2</strong> Reload/Swap</div>
+              <div><strong className="text-orange-300">G / {formatKeyCodeLabel(kb.dash)}</strong> Frag/Dash</div>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setShowControlsHelp(false);
+              setPaused(true);
+              setEditingControls(true);
+            }}
+            className="w-full py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px]"
+          >
+            Customize Sensitivity &amp; Layout
+          </button>
+        </div>
       )}
 
       {/* Required Horizontal Rotation Blocker on Android / Tablet */}
@@ -1573,27 +1798,27 @@ export function ArenaGameView({
                 </div>
                 {touchActive ? (
                   <div className="text-slate-400 space-y-1">
-                    <div>Left Thumbstick: <span className="text-slate-200 font-semibold">Move & Sprint</span></div>
-                    <div>Hold & Drag FIRE: <span className="text-amber-300 font-semibold">Aim Target Arrow & Shoot</span></div>
-                    <div>Swipe Open Screen: <span className="text-slate-200 font-semibold">Free Camera Aim</span></div>
-                    <div>Tactical Bar: <span className="text-cyan-300 font-semibold">Swap Weapon, Reload, Grenade</span></div>
-                    <div>Action Buttons: <span className="text-cyan-300 font-semibold">Alt, Skill, Dash, Fly, Super</span></div>
+                    <div>Left Thumbstick: <span className="text-slate-200 font-semibold">Drive &amp; Turbo Speed</span></div>
+                    <div>Hold &amp; Drag FIRE: <span className="text-amber-300 font-semibold">Shoot &amp; Track Targets</span></div>
+                    <div>SCOPE Button: <span className="text-sky-300 font-semibold">1.9x Precision Aim Zoom</span></div>
+                    <div>Swipe Open Screen: <span className="text-slate-200 font-semibold">Look Around &amp; Aim</span></div>
+                    <div>Action Buttons: <span className="text-cyan-300 font-semibold">Power, Skill, Dash, Jump, Super</span></div>
                   </div>
                 ) : (
                   <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-slate-400">
                     <div>
-                      Move:{' '}
+                      Drive:{' '}
                       <span className="text-slate-200 font-semibold">
                         {formatKeyCodeLabel(kb.forward)} {formatKeyCodeLabel(kb.left)} {formatKeyCodeLabel(kb.backward)} {formatKeyCodeLabel(kb.right)}
                       </span>
                     </div>
-                    <div>Sprint: <span className="text-slate-200 font-semibold">Shift</span></div>
-                    <div>Shoot / Alt Fire: <span className="text-slate-200 font-semibold">LMB / RMB</span></div>
+                    <div>Scope Zoom: <span className="text-sky-300 font-semibold">{formatKeyCodeLabel(kb.scope || 'KeyV')} / MMB</span></div>
+                    <div>Shoot / Power: <span className="text-slate-200 font-semibold">Left / Right Click</span></div>
                     <div>Reload / Swap: <span className="text-slate-200 font-semibold">R / 1, 2, Tab</span></div>
                     <div>Frag Grenade: <span className="text-orange-300 font-semibold">G</span></div>
                     <div>Jump / Dash: <span className="text-slate-200 font-semibold">{formatKeyCodeLabel(kb.jump)} / {formatKeyCodeLabel(kb.dash)}</span></div>
                     <div>Skill / Super: <span className="text-cyan-300 font-semibold">{formatKeyCodeLabel(kb.ability)} / {formatKeyCodeLabel(kb.ultimate)}</span></div>
-                    <div>Cam / Emote: <span className="text-slate-200 font-semibold">{formatKeyCodeLabel(kb.camera)} / {formatKeyCodeLabel(kb.emote)}</span></div>
+                    <div>View / Emote: <span className="text-slate-200 font-semibold">{formatKeyCodeLabel(kb.camera)} / {formatKeyCodeLabel(kb.emote)}</span></div>
                   </div>
                 )}
               </div>

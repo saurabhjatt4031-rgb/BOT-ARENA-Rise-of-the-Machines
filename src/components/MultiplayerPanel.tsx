@@ -338,13 +338,13 @@ export function MultiplayerPanel({
               </select>
             </div>
             <div>
-              <label className="block text-xs text-slate-400 mb-1">Empty Slot AI Backfill</label>
+              <label className="block text-xs text-slate-400 mb-1">Empty Slots</label>
               <button
                 disabled={!isHost}
                 onClick={() => multiplayerClient.updateSettings({ fillWithBots: !room.fillWithBots })}
                 className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-left text-white disabled:opacity-60"
               >
-                {room.fillWithBots ? 'Enabled ([BOT] labeled)' : 'Humans Only'}
+                {room.fillWithBots ? 'Add AI Bots' : 'Real Players Only'}
               </button>
             </div>
             <div>
@@ -702,9 +702,9 @@ export function MultiplayerPanel({
       <div className="lg:col-span-6 bg-[#131822] border border-slate-800 rounded-xl p-6 space-y-5">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h3 className="font-display text-xl font-bold text-white">Online Matchmaking</h3>
+            <h3 className="font-display text-xl font-bold text-white">Play Online With Players</h3>
             <p className="text-sm text-slate-400 mt-1">
-              Matches you by skill rating ({progression.mmr} MMR) and region ({progression.profileRegion}), or create a private room.
+              Find players near your rank ({progression.mmr} Rank Pts) in {progression.profileRegion}, or make a private room for friends.
             </p>
           </div>
           {onOpenPrivacySettings && (
@@ -819,19 +819,19 @@ export function MultiplayerPanel({
             className="flex-1 py-2.5 px-4 rounded-lg bg-amber-500 text-slate-950 font-bold text-sm hover:bg-amber-400 whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
             title={
               progression.privacy?.allowPublicMatchmaking
-                ? 'Find best skill & region matched lobby or open a new public queue'
-                : 'Public matchmaking disabled in Privacy Settings'
+                ? 'Find an open online match or start a public room'
+                : 'Public matchmaking is turned off in Settings'
             }
           >
             {progression.privacy?.allowPublicMatchmaking
-              ? 'Quick Matchmaking'
+              ? 'Find Public Match'
               : 'Public Queue Off'}
           </button>
           <button
             onClick={handleCreatePrivate}
             className="flex-1 py-2.5 px-4 rounded-lg bg-cyan-600 text-white font-bold text-sm hover:bg-cyan-500 whitespace-nowrap"
           >
-            Create Private Room
+            Play With Friends (Code)
           </button>
         </div>
 

@@ -69,7 +69,7 @@ export interface BuiltArena {
   checkpointMeshes: THREE.Mesh[];
   interactiveSwitch: { pos: THREE.Vector3; mesh: THREE.Object3D; activeTimer: number };
   groundHeightAt: (x: number, z: number) => number;
-  update: (time: number, dt: number) => void;
+  update: (time: number, dt: number, focusPos?: THREE.Vector3) => void;
 }
 
 export function skyIslandHeight(x: number, z: number): number {
@@ -581,22 +581,144 @@ export function buildArena(mapId: MapId, maxAnisotropy = 4): BuiltArena {
   );
   group.add(skyDome);
 
-  // Extended surrounding backdrop ring (deep ocean around Skyfall Island)
+  // Realistic Sun / Moon celestial disc + atmospheric halo & drifting high-altitude clouds
+  const celestialGroup = new THREE.Group();
+  const sunDiscMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(cfg.sunColor),
+    transparent: true,
+    opacity: showStars ? 0.88 : 0.96,
+    fog: false,
+    depthWrite: false,
+  });
+  const sunDisc = new THREE.Mesh(
+    new THREE.CircleGeometry(isLargeRoyaleMap ? 18 : 6.5, 24),
+    sunDiscMat
+  );
+  sunDisc.position.set(skyRadius * 0.56, skyRadius * 0.48, skyRadius * 0.42);
+  sunDisc.lookAt(0, 0, 0);
+  const sunHalo = new THREE.Mesh(
+    new THREE.RingGeometry(
+      isLargeRoyaleMap ? 18 : 6.5,
+      isLargeRoyaleMap ? 40 : 14,
+      24
+    ),
+    new THREE.MeshBasicMaterial({
+      color: new THREE.Color(cfg.sunColor),
+      transparent: true,
+      opacity: 0.24,
+      side: THREE.DoubleSide,
+      fog: false,
+      depthWrite: false,
+    })
+  );
+  sunHalo.position.copy(sunDisc.position);
+  sunHalo.lookAt(0, 0, 0);
+  celestialGroup.add(sunDisc, sunHalo);
+  group.add(celestialGroup);
+
+  const cloudGroup = new THREE.Group();
+  if (mapId !== 'space_station') {
+    const cloudMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(cfg.ambientSky).lerp(new THREE.Color(0xffffff), showStars ? 0.25 : 0.65),
+      transparent: true,
+      opacity: showStars ? 0.14 : 0.28,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      fog: false,
+    });
+    const cloudCount = isLargeRoyaleMap ? 18 : 10;
+    const cloudSpread = isLargeRoyaleMap ? 260 : 88;
+    const cloudAlt = isLargeRoyaleMap ? 115 : 44;
+    for (let i = 0; i < cloudCount; i++) {
+      const w = (isLargeRoyaleMap ? 38 : 16) + (i % 4) * (isLargeRoyaleMap ? 14 : 5);
+      const h = w * 0.48;
+      const cloud = new THREE.Mesh(new THREE.PlaneGeometry(w, h), cloudMat);
+      const ang = (i / cloudCount) * Math.PI * 2 + (i % 3) * 0.35;
+      const rad = cloudSpread * (0.35 + ((i * 37) % 100) / 150);
+      cloud.position.set(
+        Math.cos(ang) * rad,
+        cloudAlt + (i % 3) * (isLargeRoyaleMap ? 12 : 4.5),
+        Math.sin(ang) * rad
+      );
+      cloud.rotation.x = Math.PI / 2;
+      cloud.rotation.z = ang * 0.5;
+      cloudGroup.add(cloud);
+    }
+    group.add(cloudGroup);
+  }
+
+  // Extended surrounding backdrop ring (deep animated ocean around Skyfall Island)
+  const outerBackdropMat = new THREE.MeshStandardMaterial({
+    color: isLargeRoyaleMap ? 0x0284c7 : new THREE.Color(cfg.ambientSky).multiplyScalar(0.9),
+    roughness: isLargeRoyaleMap ? 0.22 : 0.85,
+    metalness: isLargeRoyaleMap ? 0.25 : 0.1,
+  });
   const outerBackdrop = new THREE.Mesh(
     new THREE.RingGeometry(
       isLargeRoyaleMap ? R - 2 : R + 4,
       isLargeRoyaleMap ? R + 270 : R + 110,
       isLargeRoyaleMap ? 64 : 48
     ),
-    new THREE.MeshStandardMaterial({
-      color: isLargeRoyaleMap ? 0x0284c7 : new THREE.Color(cfg.ambientSky).multiplyScalar(0.9),
-      roughness: isLargeRoyaleMap ? 0.22 : 0.85,
-      metalness: isLargeRoyaleMap ? 0.25 : 0.1,
-    })
+    outerBackdropMat
   );
   outerBackdrop.rotation.x = -Math.PI / 2;
   outerBackdrop.position.y = isLargeRoyaleMap ? -2.2 : -6;
   group.add(outerBackdrop);
+
+  // Map-matched Dynamic Weather Particle Field (rain / dust / embers / cyber-mist / zero-G stardust)
+  const weatherCount = 340;
+  const weatherBoxHalf = isLargeRoyaleMap ? 44 : 34;
+  const weatherHeight = 24;
+  const weatherPositions = new Float32Array(weatherCount * 3);
+  const weatherSeeds = new Float32Array(weatherCount);
+  for (let i = 0; i < weatherCount; i++) {
+    weatherPositions[i * 3] = (Math.random() - 0.5) * weatherBoxHalf * 2;
+    weatherPositions[i * 3 + 1] = Math.random() * weatherHeight;
+    weatherPositions[i * 3 + 2] = (Math.random() - 0.5) * weatherBoxHalf * 2;
+    weatherSeeds[i] = 0.65 + Math.random() * 0.7;
+  }
+  const weatherGeo = new THREE.BufferGeometry();
+  const weatherPosAttr = new THREE.BufferAttribute(weatherPositions, 3);
+  weatherGeo.setAttribute('position', weatherPosAttr);
+
+  const weatherProfile = (() => {
+    switch (mapId) {
+      case 'mumbai_skyline':
+        return { color: 0x93c5fd, size: 0.22, opacity: 0.58, vx: 3.4, vy: -19.5, vz: 1.6 };
+      case 'toxic_jungle':
+        return { color: 0x84cc16, size: 0.22, opacity: 0.56, vx: 1.8, vy: -13.5, vz: 1.1 };
+      case 'jaipur_fort':
+      case 'taj_courtyard':
+        return { color: 0xfde68a, size: 0.24, opacity: 0.45, vx: 4.2, vy: -1.4, vz: 2.1 };
+      case 'varanasi_ghats':
+        return { color: 0xfbbf24, size: 0.26, opacity: 0.62, vx: 0.9, vy: 2.4, vz: 0.6 };
+      case 'cyber_lab':
+      case 'neon_city':
+        return { color: 0x38bdf8, size: 0.2, opacity: 0.52, vx: 0.8, vy: -12.0, vz: 0.5 };
+      case 'space_station':
+        return { color: 0xe0f2fe, size: 0.22, opacity: 0.6, vx: 0.7, vy: -0.5, vz: 0.4 };
+      case 'kitchen_chaos':
+      case 'toy_factory':
+        return { color: 0xfef08a, size: 0.22, opacity: 0.45, vx: 1.4, vy: 1.3, vz: 0.8 };
+      default:
+        // sky_island
+        return { color: 0xf1f5f9, size: 0.24, opacity: 0.44, vx: 5.5, vy: -2.2, vz: 2.0 };
+    }
+  })();
+
+  const weatherPoints = new THREE.Points(
+    weatherGeo,
+    new THREE.PointsMaterial({
+      color: weatherProfile.color,
+      size: weatherProfile.size,
+      transparent: true,
+      opacity: weatherProfile.opacity,
+      depthWrite: false,
+      sizeAttenuation: true,
+    })
+  );
+  weatherPoints.frustumCulled = false;
+  group.add(weatherPoints);
 
   // Place-themed perimeter rail / balustrade (skipped on open-coast Skyfall Island)
   const railCount = isLargeRoyaleMap ? 0 : 24;
@@ -2382,8 +2504,42 @@ export function buildArena(mapId: MapId, maxAnisotropy = 4): BuiltArena {
     checkpointMeshes,
     interactiveSwitch,
     groundHeightAt,
-    update(time: number, dt: number) {
+    update(time: number, dt: number, focusPos?: THREE.Vector3) {
       for (const fn of animatedProps) fn(time);
+
+      // Drift sky clouds & gently animate ocean surface
+      if (cloudGroup.children.length > 0) {
+        cloudGroup.rotation.y += dt * 0.008;
+      }
+      if (isLargeRoyaleMap) {
+        outerBackdrop.position.y = -2.2 + Math.sin(time * 1.1) * 0.14;
+      }
+
+      // Advance weather particles & wrap around focusPos (player) so atmosphere surrounds them everywhere
+      const cx = focusPos ? focusPos.x : 0;
+      const cy = focusPos ? focusPos.y : 0;
+      const cz = focusPos ? focusPos.z : 0;
+      const gust = Math.sin(time * 0.65) * 1.6;
+      for (let i = 0; i < weatherCount; i++) {
+        const s = weatherSeeds[i];
+        const idx = i * 3;
+        let px = weatherPositions[idx] + (weatherProfile.vx + gust) * s * dt;
+        let py = weatherPositions[idx + 1] + weatherProfile.vy * s * dt;
+        let pz = weatherPositions[idx + 2] + (weatherProfile.vz + gust * 0.4) * s * dt;
+
+        if (px < cx - weatherBoxHalf) px += weatherBoxHalf * 2;
+        else if (px > cx + weatherBoxHalf) px -= weatherBoxHalf * 2;
+        if (pz < cz - weatherBoxHalf) pz += weatherBoxHalf * 2;
+        else if (pz > cz + weatherBoxHalf) pz -= weatherBoxHalf * 2;
+        if (py < cy - 3) py += weatherHeight;
+        else if (py > cy + weatherHeight - 3) py -= weatherHeight;
+
+        weatherPositions[idx] = px;
+        weatherPositions[idx + 1] = py;
+        weatherPositions[idx + 2] = pz;
+      }
+      weatherPosAttr.needsUpdate = true;
+
       for (const mp of movingPlatforms) {
         const offset = Math.sin(time * mp.speed) * mp.amplitude;
         if (mp.axis === 'y') mp.mesh.position.y = mp.baseY + offset;

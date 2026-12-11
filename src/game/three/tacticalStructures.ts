@@ -22,6 +22,8 @@ export interface ArenaBoxCollider {
   mesh?: THREE.Object3D;
   destroyed?: boolean;
   respawnTimer?: number;
+  dropOffsetY?: number;
+  dropVelY?: number;
 }
 
 export interface TacticalMaterialKit {

@@ -23,6 +23,24 @@
   }
 }
 
+/* Tactical battle-royale geometric chamfers & crisp metallic panels (WebGL-safe, no blur) */
+.tactical-chamfer {
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+}
+
+.tactical-chamfer-sm {
+  clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px);
+}
+
+.tactical-cta-gold {
+  clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+  background: linear-gradient(135deg, #FBBF24 0%, #F59E0B 55%, #D97706 100%);
+}
+
+.tactical-cta-gold:hover {
+  background: linear-gradient(135deg, #FCD34D 0%, #FBBF24 55%, #F59E0B 100%);
+}
+
 /* Custom subtle scrollbars for garage/menus */
 ::-webkit-scrollbar {
   width: 6px;

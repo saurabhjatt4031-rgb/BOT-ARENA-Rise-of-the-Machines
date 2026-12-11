@@ -209,6 +209,9 @@ interface ActorState {
   ultPulseTimer?: number;
   ramHitCooldown?: number;
   lastDamageTime?: number;
+  suspensionCompress: number;
+  prevVelY: number;
+  tireDustTimer: number;
   hpBarGroup?: THREE.Group;
   hpFillMesh?: THREE.Mesh;
 }
@@ -258,6 +261,7 @@ interface TurretEntity {
   team: 'blue' | 'red' | 'boss';
   mesh: THREE.Group;
   pos: THREE.Vector3;
+  velY: number;
   life: number;
   fireTimer: number;
 }
@@ -343,6 +347,8 @@ export interface MatchLaunchConfig {
 const _vecA = new THREE.Vector3();
 const _vecB = new THREE.Vector3();
 const _vecC = new THREE.Vector3();
+const _vecD = new THREE.Vector3();
+const _vecE = new THREE.Vector3();
 
 export class ArenaGameEngine {
   private container: HTMLElement;
@@ -422,6 +428,11 @@ export class ArenaGameEngine {
   private mouseDownRight = false;
   private camYaw = 0;
   private camPitch = 0.24;
+  private targetCamYaw = 0;
+  private targetCamPitch = 0.24;
+  private scopeActive = false;
+  private scopeBlend = 0;
+  private pointerLockGraceFrames = 0;
   private pitchRecoilOffset = 0;
   private cameraMode: CameraModeId = 'chase';
   private camDistCurrent = 6.2;
@@ -668,6 +679,8 @@ export class ArenaGameEngine {
 
     // Face opposing side / arena center directly
     this.camYaw = Math.atan2(playerSpawn.x, playerSpawn.z);
+    this.targetCamYaw = this.camYaw;
+    this.targetCamPitch = this.camPitch;
 
     // 2. Spawn remote human players (if multiplayer)
     const remoteHumans = (this.config.remotePlayers || []).filter(
@@ -919,6 +932,9 @@ export class ArenaGameEngine {
       aiDecisionTimer: 0.2,
       aiTargetId: null,
       lastAttackerId: null,
+      suspensionCompress: 0,
+      prevVelY: 0,
+      tireDustTimer: 0,
       hpBarGroup,
       hpFillMesh,
     });
@@ -1017,6 +1033,9 @@ export class ArenaGameEngine {
       aiDecisionTimer: 0.2,
       aiTargetId: null,
       lastAttackerId: null,
+      suspensionCompress: 0,
+      prevVelY: 0,
+      tireDustTimer: 0,
       hpBarGroup: bar.group,
       hpFillMesh: bar.fill,
     });
@@ -1161,11 +1180,11 @@ export class ArenaGameEngine {
     let bestT = maxRange;
     for (const actor of this.actors.values()) {
       if (!actor.alive || !this.isProjectileHostile(shooterId, shooterTeam, actor)) continue;
-      const center = actor.pos.clone().add(new THREE.Vector3(0, actor.isBoss ? 2.6 : 1.35, 0));
+      const center = actor.pos.clone().add(new THREE.Vector3(0, actor.isBoss ? 2.6 : 1.1, 0));
       const proj = center.sub(origin).dot(norm);
       if (proj > 0.5 && proj < bestT) {
         const closest = origin.clone().addScaledVector(norm, proj);
-        if (closest.distanceTo(actor.pos.clone().add(new THREE.Vector3(0, actor.isBoss ? 2.6 : 1.35, 0))) < 1.3) {
+        if (closest.distanceTo(actor.pos.clone().add(new THREE.Vector3(0, actor.isBoss ? 2.6 : 1.1, 0))) < 1.3) {
           bestT = proj;
         }
       }
@@ -1194,6 +1213,33 @@ export class ArenaGameEngine {
         .normalize()
         .multiplyScalar(speed * (0.5 + Math.random() * 0.7));
       this.particles.push({ mesh, vel, life: 0.48, maxLife: 0.48 });
+    }
+  }
+
+  private spawnTireDust(pos: THREE.Vector3, count = 3, speed = 2.6, colorHex = 0xcbd5e1) {
+    if (this.isRoyaleMode && pos.distanceTo(this.camera.position) > 52) return;
+    const geo = new THREE.BoxGeometry(0.22, 0.16, 0.22);
+    for (let i = 0; i < count; i++) {
+      if (this.particles.length > 140) break;
+      const mat = new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.48,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(
+        pos.x + (Math.random() - 0.5) * 0.55,
+        pos.y + 0.16,
+        pos.z + (Math.random() - 0.5) * 0.55
+      );
+      this.scene.add(mesh);
+      const vel = new THREE.Vector3(
+        (Math.random() - 0.5) * speed,
+        0.9 + Math.random() * 1.4,
+        (Math.random() - 0.5) * speed
+      );
+      this.particles.push({ mesh, vel, life: 0.36, maxLife: 0.36 });
     }
   }
 
@@ -1453,6 +1499,26 @@ export class ArenaGameEngine {
     this.setBanner(labels[mode], 1.6);
   }
 
+  public toggleScope(): boolean {
+    const player = this.getPlayer();
+    if (!player || !player.alive || player.skyDropping || this.matchEnded || this.combatFrozen) {
+      this.scopeActive = false;
+      return false;
+    }
+    this.scopeActive = !this.scopeActive;
+    soundEngine.playUiClick();
+    return this.scopeActive;
+  }
+
+  public setScoped(active: boolean) {
+    const player = this.getPlayer();
+    if (!player || !player.alive || player.skyDropping || this.matchEnded || this.combatFrozen) {
+      this.scopeActive = false;
+      return;
+    }
+    this.scopeActive = active;
+  }
+
   private getPlayer(): ActorState | undefined {
     return this.actors.get(this.config.localPlayerId || 'local_player');
   }
@@ -1659,7 +1725,10 @@ export class ArenaGameEngine {
     const speed = Math.hypot(actor.vel.x, actor.vel.z);
     let spread = spec.baseSpreadDeg + Math.min(2.6, speed * 0.14) + actor.recoilBloom;
     if (actor.isSprinting) spread += 1.8;
-    return Math.max(0.35, Math.min(10.5, spread));
+    if (actor.isPlayer && this.scopeBlend > 0.01) {
+      spread *= 1 - 0.55 * this.scopeBlend;
+    }
+    return Math.max(0.2, Math.min(10.5, spread));
   }
 
   private switchWeaponSlot(actor: ActorState, explicit?: WeaponSlotId) {
@@ -1771,8 +1840,12 @@ export class ArenaGameEngine {
   private handleKeyDown(e: KeyboardEvent) {
     this.keys[e.code] = true;
     const kb = this.controls.keyBindings;
-    if (e.code === kb.camera || e.code === 'KeyV') {
+    if (e.code === kb.camera) {
       this.cycleCameraMode();
+      return;
+    }
+    if (e.code === (kb.scope || 'KeyV')) {
+      this.toggleScope();
       return;
     }
     const player = this.getPlayer();
@@ -1827,13 +1900,22 @@ export class ArenaGameEngine {
 
   private handleMouseMove(e: MouseEvent) {
     if (this.pointerLocked || this.mouseDownRight || this.mouseDownLeft) {
-      const sens = this.controls.mouseSensitivity ?? 1.0;
+      if (this.pointerLockGraceFrames > 0) {
+        this.pointerLockGraceFrames -= 1;
+        return;
+      }
+      const sens = THREE.MathUtils.clamp(this.controls.mouseSensitivity ?? 0.75, 0.2, 2.0);
+      const scopeMult = THREE.MathUtils.lerp(1, this.controls.scopeSensitivity ?? 0.55, this.scopeBlend);
       const ySign = this.controls.invertY ? -1 : 1;
-      this.camYaw -= e.movementX * 0.0026 * sens;
-      this.camPitch = THREE.MathUtils.clamp(
-        this.camPitch + e.movementY * 0.0022 * sens * ySign,
-        -0.15,
-        0.95
+      const rawX = THREE.MathUtils.clamp(e.movementX, -42, 42);
+      const rawY = THREE.MathUtils.clamp(e.movementY, -36, 36);
+      const curvedX = Math.sign(rawX) * Math.pow(Math.abs(rawX), 1.08);
+      const curvedY = Math.sign(rawY) * Math.pow(Math.abs(rawY), 1.06);
+      this.targetCamYaw -= curvedX * 0.00145 * sens * scopeMult;
+      this.targetCamPitch = THREE.MathUtils.clamp(
+        this.targetCamPitch + curvedY * 0.00125 * sens * scopeMult * ySign,
+        -0.18,
+        0.92
       );
     }
   }
@@ -1844,6 +1926,10 @@ export class ArenaGameEngine {
       this.renderer.domElement.requestPointerLock?.();
     }
     if (e.button === 0) this.mouseDownLeft = true;
+    if (e.button === 1) {
+      e.preventDefault();
+      this.toggleScope();
+    }
     if (e.button === 2) {
       this.mouseDownRight = true;
       const p = this.getPlayer();
@@ -1857,7 +1943,11 @@ export class ArenaGameEngine {
   }
 
   private handlePointerLockChange() {
-    this.pointerLocked = document.pointerLockElement === this.renderer.domElement;
+    const locked = document.pointerLockElement === this.renderer.domElement;
+    if (locked && !this.pointerLocked) {
+      this.pointerLockGraceFrames = 2;
+    }
+    this.pointerLocked = locked;
   }
 
   private handleResize() {
@@ -1969,9 +2059,13 @@ export class ArenaGameEngine {
         : 0xf97316;
 
     const spreadRad = THREE.MathUtils.degToRad(this.getActorSpreadDeg(actor));
-    actor.recoilBloom = Math.min(4.8, actor.recoilBloom + spec.recoilKick * 38);
+    const scopeRecoilFactor = actor.isPlayer ? 1 - 0.5 * this.scopeBlend : 1;
+    actor.recoilBloom = Math.min(4.8, actor.recoilBloom + spec.recoilKick * 38 * scopeRecoilFactor);
     if (actor.isPlayer) {
-      this.pitchRecoilOffset = Math.min(0.14, this.pitchRecoilOffset + spec.recoilKick);
+      this.pitchRecoilOffset = Math.min(
+        0.14,
+        this.pitchRecoilOffset + spec.recoilKick * scopeRecoilFactor
+      );
     }
 
     const fireFromArm = (armSide: -1 | 1, yawOffset = 0) => {
@@ -1983,7 +2077,7 @@ export class ArenaGameEngine {
         muzzleWorld
       );
       if (muzzleWorld.lengthSq() < 0.01) {
-        muzzleWorld.copy(actor.pos).add(new THREE.Vector3(0, 1.35, 0));
+        muzzleWorld.copy(actor.pos).add(new THREE.Vector3(0, 1.1, 0));
       }
 
       const shotDir = (
@@ -2094,7 +2188,7 @@ export class ArenaGameEngine {
       if (actor.classId === 'shadow') actor.skillActiveTimer = 0;
     }
 
-    const origin = actor.pos.clone().add(new THREE.Vector3(0, 1.35, 0));
+    const origin = actor.pos.clone().add(new THREE.Vector3(0, 1.1, 0));
     const aimDir = actor.isPlayer
       ? this.currentAimPoint.clone().sub(origin).normalize()
       : new THREE.Vector3(-Math.sin(actor.rotY), 0, -Math.cos(actor.rotY)).normalize();
@@ -2112,7 +2206,7 @@ export class ArenaGameEngine {
       head.position.y = 0.45;
       turretGroup.add(base, head);
       const tPos = actor.pos.clone().addScaledVector(aimDir, 2.2);
-      tPos.y = 0.25;
+      tPos.y = this.arena.groundHeightAt(tPos.x, tPos.z) + 0.85;
       turretGroup.position.copy(tPos);
       this.scene.add(turretGroup);
       this.turrets.push({
@@ -2120,6 +2214,7 @@ export class ArenaGameEngine {
         team: actor.team,
         mesh: turretGroup,
         pos: tPos,
+        velY: 0,
         life: 14,
         fireTimer: 0.4,
       });
@@ -2634,7 +2729,8 @@ export class ArenaGameEngine {
 
   private stepSimulation(dt: number) {
     this.simFrameIndex += 1;
-    this.arena.update(this.elapsed, dt);
+    const focusActor = this.getPlayer();
+    this.arena.update(this.elapsed, dt, focusActor?.pos);
 
     if (this.statusBannerTimer > 0) {
       this.statusBannerTimer -= dt;
@@ -2797,12 +2893,22 @@ export class ArenaGameEngine {
     // Update Turrets & Traps
     this.updateTurretsAndTraps(dt);
 
-    // Update Particles
+    const stepGravity = ARENA_MAPS[this.config.map].gravity;
+
+    // Update Particles with real terrain gravity & bounce
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const pt = this.particles[i];
       pt.life -= dt;
-      pt.vel.y -= 18 * dt;
+      pt.vel.y -= stepGravity * 0.65 * dt;
       pt.mesh.position.addScaledVector(pt.vel, dt);
+      const pGround = this.arena.groundHeightAt(pt.mesh.position.x, pt.mesh.position.z) + 0.08;
+      if (pt.mesh.position.y < pGround) {
+        pt.mesh.position.y = pGround;
+        if (pt.vel.y < -0.6) pt.vel.y = Math.abs(pt.vel.y) * 0.35;
+        else pt.vel.y = 0;
+        pt.vel.x *= 0.8;
+        pt.vel.z *= 0.8;
+      }
       (pt.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, pt.life / pt.maxLife);
       if (pt.life <= 0) {
         this.scene.remove(pt.mesh);
@@ -2811,15 +2917,35 @@ export class ArenaGameEngine {
       }
     }
 
-    // Update Physics Debris Chunks
+    // Update Physics Debris Chunks (map-scaled gravity, terrain & collider bounce, angular settling)
     for (let i = this.debrisChunks.length - 1; i >= 0; i--) {
       const d = this.debrisChunks[i];
       d.life -= dt;
-      d.vel.y -= 26 * dt;
+      d.vel.y -= stepGravity * dt;
       d.mesh.position.addScaledVector(d.vel, dt);
-      if (d.mesh.position.y < 0.14) {
-        d.mesh.position.y = 0.14;
-        d.vel.y = Math.abs(d.vel.y) * 0.42;
+      let dFloor = this.arena.groundHeightAt(d.mesh.position.x, d.mesh.position.z);
+      for (const c of this.arena.colliders) {
+        if (c.destroyed) continue;
+        if (
+          d.mesh.position.x >= c.minX &&
+          d.mesh.position.x <= c.maxX &&
+          d.mesh.position.z >= c.minZ &&
+          d.mesh.position.z <= c.maxZ &&
+          d.mesh.position.y >= c.topY - 0.35
+        ) {
+          dFloor = Math.max(dFloor, c.topY);
+        }
+      }
+      const restY = dFloor + 0.14;
+      if (d.mesh.position.y < restY) {
+        d.mesh.position.y = restY;
+        if (Math.abs(d.vel.y) > 1.1) {
+          d.vel.y = Math.abs(d.vel.y) * 0.42;
+          d.rotVel.multiplyScalar(0.68);
+        } else {
+          d.vel.y = 0;
+          d.rotVel.multiplyScalar(0.5);
+        }
         d.vel.x *= 0.72;
         d.vel.z *= 0.72;
       }
@@ -2867,20 +2993,36 @@ export class ArenaGameEngine {
       }
     }
 
-    // Respawn Destroyed Crates, Barrels, Barriers, Pillars & Reactors rapidly for non-stop chaos
+    // Respawn Destroyed Crates, Barrels, Barriers, Pillars & Reactors with physical drop-in gravity
     for (const c of this.arena.colliders) {
       if (c.destructible && c.destroyed && c.respawnTimer !== undefined) {
         c.respawnTimer -= dt;
         if (c.respawnTimer <= 0) {
           c.destroyed = false;
           c.hp = c.maxHp ?? 70;
+          c.dropOffsetY = 4.2;
+          c.dropVelY = 0;
           if (c.mesh) {
             c.mesh.visible = true;
             c.mesh.rotation.set(0, c.mesh.rotation.y, 0);
+            c.mesh.position.y = (c.bottomY ?? 0) + c.dropOffsetY;
           }
+        }
+      } else if (c.dropOffsetY !== undefined && c.dropOffsetY > 0 && c.mesh) {
+        c.dropVelY = (c.dropVelY ?? 0) - stepGravity * dt;
+        c.dropOffsetY += c.dropVelY * dt;
+        const baseBottom = c.bottomY ?? 0;
+        if (c.dropOffsetY <= 0) {
+          c.dropOffsetY = 0;
+          c.dropVelY = 0;
+          c.mesh.position.y = baseBottom;
           const cx = (c.minX + c.maxX) * 0.5;
           const cz = (c.minZ + c.maxZ) * 0.5;
-          this.spawnShockwave(new THREE.Vector3(cx, 0.4, cz), c.debrisColor ?? 0x38bdf8, 2.8);
+          _vecD.set(cx, baseBottom + 0.12, cz);
+          this.spawnShockwave(_vecD, c.debrisColor ?? 0x38bdf8, 2.6);
+          this.spawnTireDust(_vecD, 4, 3.0);
+        } else {
+          c.mesh.position.y = baseBottom + c.dropOffsetY;
         }
       }
     }
@@ -2948,6 +3090,38 @@ export class ArenaGameEngine {
       actor.skillShieldHp = 0;
       actor.invisibleTimer = 0;
       actor.shieldDomeTimer = 0;
+      actor.skyDropping = false;
+
+      // Apply real gravity to eliminated robots so airborne units fall solidly to terrain
+      const deadTerrainY = this.arena.groundHeightAt(actor.pos.x, actor.pos.z);
+      let deadFloorY = deadTerrainY;
+      for (const c of this.arena.colliders) {
+        if (c.destroyed) continue;
+        if (
+          actor.pos.x > c.minX - 0.5 &&
+          actor.pos.x < c.maxX + 0.5 &&
+          actor.pos.z > c.minZ - 0.5 &&
+          actor.pos.z < c.maxZ + 0.5 &&
+          actor.pos.y >= c.topY - 0.5
+        ) {
+          deadFloorY = Math.max(deadFloorY, c.topY);
+        }
+      }
+      if (actor.pos.y > deadFloorY) {
+        actor.vel.y -= mapCfg.gravity * dt;
+        actor.pos.y += actor.vel.y * dt;
+        actor.pos.x += actor.vel.x * 0.45 * dt;
+        actor.pos.z += actor.vel.z * 0.45 * dt;
+        if (actor.pos.y <= deadFloorY) {
+          actor.pos.y = deadFloorY;
+          if (actor.vel.y < -4) {
+            this.spawnTireDust(actor.pos, 5, 3.2);
+          }
+          actor.vel.set(0, 0, 0);
+        }
+        actor.rig.root.position.copy(actor.pos);
+      }
+
       actor.respawnTimer -= dt;
       if (
         actor.respawnTimer <= 0 &&
@@ -2960,7 +3134,11 @@ export class ArenaGameEngine {
           ? this.getTeamSquadSpawn(actor.team === 'red' ? 'red' : 'blue', Math.floor(Math.random() * 4))
           : spawns[Math.floor(Math.random() * spawns.length)];
         actor.pos.copy(sp);
+        actor.pos.y = Math.max(sp.y, this.arena.groundHeightAt(sp.x, sp.z));
         actor.vel.set(0, 0, 0);
+        actor.grounded = true;
+        actor.suspensionCompress = 0;
+        actor.prevVelY = 0;
         actor.hp = actor.maxHp;
         actor.shield = actor.maxShield;
         actor.alive = true;
@@ -2983,7 +3161,10 @@ export class ArenaGameEngine {
         };
         if (actor.isPlayer) {
           this.eliminatedBy = null;
+          this.scopeActive = false;
+          this.scopeBlend = 0;
           this.camYaw = Math.atan2(sp.x, sp.z);
+          this.targetCamYaw = this.camYaw;
           this.spawnShockwave(actor.pos, 0x22d3ee, 4.2);
           this.setBanner('RESPAWNED — SPAWN PROTECTION ACTIVE', 1.6);
         }
@@ -2994,7 +3175,7 @@ export class ArenaGameEngine {
         speedRatio: 0,
         turnRate: 0,
         hoverBase: cls.hoverHeight,
-        groundY: 0,
+        groundY: deadFloorY,
         recoilLeft: 0,
         recoilRight: 0,
         hitFlash: 0,
@@ -3114,12 +3295,16 @@ export class ArenaGameEngine {
 
     // Remote human players interpolate directly from network
     if (actor.isHumanRemote) {
+      const remDt = Math.max(dt, 0.001);
+      const remVx = (actor.pos.x - actor.rig.root.position.x) / remDt;
+      const remVz = (actor.pos.z - actor.rig.root.position.z) / remDt;
+      const remSpeedRatio = Math.min(1, Math.hypot(remVx, remVz) / Math.max(1, cls.moveSpeed));
       actor.rig.root.position.lerp(actor.pos, Math.min(1, dt * 16));
       actor.rig.root.rotation.y = actor.rotY + Math.PI;
       animateRobotRig(actor.rig, {
         time: this.elapsed,
         dt,
-        speedRatio: 0.4,
+        speedRatio: remSpeedRatio,
         turnRate: 0,
         hoverBase: cls.hoverHeight,
         groundY: actor.pos.y,
@@ -3138,6 +3323,10 @@ export class ArenaGameEngine {
         parts: actor.parts,
         alive: actor.alive,
         reloading: actor.reloading,
+        velX: remVx,
+        velZ: remVz,
+        actorYaw: actor.rotY,
+        grounded: true,
       });
       if (actor.hpBarGroup && actor.hpFillMesh) {
         actor.hpBarGroup.visible = actor.invisibleTimer <= 0;
@@ -3154,24 +3343,29 @@ export class ArenaGameEngine {
     const combatLocked = this.isCombatLockedForCountdown();
 
     if (actor.isPlayer) {
-      const tSens = this.controls.touchSensitivity ?? 1.15;
+      const tSens = THREE.MathUtils.clamp(this.controls.touchSensitivity ?? 0.85, 0.2, 2.0);
+      const scopeMult = THREE.MathUtils.lerp(1, this.controls.scopeSensitivity ?? 0.55, this.scopeBlend);
       const ySign = this.controls.invertY ? -1 : 1;
       if (this.touchAimDelta.x !== 0 || this.touchAimDelta.y !== 0) {
-        this.camYaw -= this.touchAimDelta.x * 0.0045 * tSens;
-        this.camPitch = THREE.MathUtils.clamp(
-          this.camPitch + this.touchAimDelta.y * 0.004 * tSens * ySign,
-          -0.15,
-          0.95
+        const ax = THREE.MathUtils.clamp(this.touchAimDelta.x, -48, 48);
+        const ay = THREE.MathUtils.clamp(this.touchAimDelta.y, -42, 42);
+        const cx = Math.sign(ax) * Math.pow(Math.abs(ax), 1.08);
+        const cy = Math.sign(ay) * Math.pow(Math.abs(ay), 1.06);
+        this.targetCamYaw -= cx * 0.0022 * tSens * scopeMult;
+        this.targetCamPitch = THREE.MathUtils.clamp(
+          this.targetCamPitch + cy * 0.0019 * tSens * scopeMult * ySign,
+          -0.18,
+          0.92
         );
         this.touchAimDelta.x = 0;
         this.touchAimDelta.y = 0;
       }
       if (this.touchFireSteer.x !== 0 || this.touchFireSteer.y !== 0) {
-        this.camYaw -= this.touchFireSteer.x * dt * 2.15 * tSens;
-        this.camPitch = THREE.MathUtils.clamp(
-          this.camPitch + this.touchFireSteer.y * dt * 1.45 * tSens * ySign,
-          -0.15,
-          0.95
+        this.targetCamYaw -= this.touchFireSteer.x * dt * 0.85 * tSens * scopeMult;
+        this.targetCamPitch = THREE.MathUtils.clamp(
+          this.targetCamPitch + this.touchFireSteer.y * dt * 0.62 * tSens * scopeMult * ySign,
+          -0.18,
+          0.92
         );
       }
 
@@ -3198,11 +3392,12 @@ export class ArenaGameEngine {
         }
 
         const holdingSprint =
-          this.keys['ShiftLeft'] || this.keys['ShiftRight'] || fInput > 0.72;
+          this.keys['ShiftLeft'] || this.keys['ShiftRight'] || fInput > 0.9;
         actor.isSprinting =
           holdingSprint &&
           !this.mouseDownLeft &&
           !this.touchFire &&
+          !(actor.isPlayer && this.scopeActive) &&
           len > 0.25;
 
         const shouldAutoFire = this.controls.autoFireOnLock && this.currentAimEnemyLocked;
@@ -3234,20 +3429,28 @@ export class ArenaGameEngine {
     actor.turnRate = (actor.rotY - prevYaw) / Math.max(dt, 0.001);
 
     const speedMult =
-      (actor.skyDropping ? 1.58 : 1) *
-      (actor.activePowerUp === 'speed_boost' ? 1.45 : 1) *
-      (actor.classId === 'blaze' && actor.skillActiveTimer > 0 ? 1.4 : 1) *
-      (actor.ultActive && actor.classId === 'shadow' ? 1.35 : 1) *
-      (actor.isSprinting ? 1.24 : 1) *
+      (actor.skyDropping ? 1.48 : 1) *
+      (actor.activePowerUp === 'speed_boost' ? 1.35 : 1) *
+      (actor.classId === 'blaze' && actor.skillActiveTimer > 0 ? 1.32 : 1) *
+      (actor.ultActive && actor.classId === 'shadow' ? 1.25 : 1) *
+      (actor.isSprinting ? 1.16 : 1) *
+      (actor.isPlayer && this.scopeActive ? 0.78 : 1) *
       (actor.parts.boosterDamaged ? 0.65 : 1) *
       (actor.empSlowTimer > 0 ? 0.55 : 1) *
       (actor.freezeTimer > 0 ? 0.3 : 1);
 
-    const maxSpeed = (actor.isBoss ? 8.2 : cls.moveSpeed) * speedMult;
+    const maxSpeed = (actor.isBoss ? 6.8 : cls.moveSpeed) * speedMult;
 
     if (actor.dashActiveTimer <= 0) {
-      actor.vel.x = THREE.MathUtils.lerp(actor.vel.x, moveX * maxSpeed, dt * 9);
-      actor.vel.z = THREE.MathUtils.lerp(actor.vel.z, moveZ * maxSpeed, dt * 9);
+      const hasInput = Math.abs(moveX) > 0.01 || Math.abs(moveZ) > 0.01;
+      const grip = actor.grounded ? (hasInput ? 13.5 : 20.0) : 5.5;
+      const alpha = Math.min(1, dt * grip);
+      actor.vel.x = THREE.MathUtils.lerp(actor.vel.x, moveX * maxSpeed, alpha);
+      actor.vel.z = THREE.MathUtils.lerp(actor.vel.z, moveZ * maxSpeed, alpha);
+      if (!hasInput && Math.hypot(actor.vel.x, actor.vel.z) < 0.08) {
+        actor.vel.x = 0;
+        actor.vel.z = 0;
+      }
     }
 
     const moveSpeedNow = Math.hypot(actor.vel.x, actor.vel.z);
@@ -3260,6 +3463,9 @@ export class ArenaGameEngine {
     }
 
     // Sky-Drop descent OR Gravity & Ground/Platform collision
+    const wasGrounded = actor.grounded;
+    actor.prevVelY = actor.vel.y;
+    actor.suspensionCompress = Math.max(0, actor.suspensionCompress - dt * 1.45);
     if (actor.skyDropping) {
       const fastDive = actor.isPlayer
         ? Boolean(
@@ -3361,6 +3567,16 @@ export class ArenaGameEngine {
 
     if (actor.pos.y <= floorY) {
       actor.pos.y = floorY;
+      const impactSpeed = Math.abs(actor.prevVelY);
+      if (!wasGrounded && impactSpeed > 2.2) {
+        actor.suspensionCompress = Math.min(0.28, impactSpeed * 0.017);
+        if (impactSpeed > 4.5) {
+          this.spawnTireDust(actor.pos, Math.min(7, Math.round(impactSpeed * 0.45)), 3.4);
+          if (actor.isPlayer && impactSpeed > 8.5) {
+            this.addCameraShake(Math.min(0.24, impactSpeed * 0.012));
+          }
+        }
+      }
       actor.vel.y = 0;
       actor.grounded = true;
       if (actor.skyDropping) {
@@ -3368,12 +3584,15 @@ export class ArenaGameEngine {
         actor.spawnProtectionTimer = 1.5;
         if (actor.isPlayer || actor.pos.distanceTo(this.camera.position) < 42) {
           this.spawnShockwave(actor.pos, 0x38bdf8, 3.2);
+          this.spawnTireDust(actor.pos, 8, 4.2);
         }
         if (actor.isPlayer) {
           soundEngine.playDash(actor.classId);
           this.setBanner('LANDED! ELIMINATE ALL OPPONENTS!', 2.2);
         }
       }
+    } else if (actor.pos.y > floorY + 0.12) {
+      actor.grounded = false;
     }
 
     // Clamp to Team Spawn Gate during Free Fire TDM Prep Phase
@@ -3480,11 +3699,45 @@ export class ArenaGameEngine {
       distToPlayer > 56 &&
       this.simFrameIndex % 3 !== 0;
 
+    // Grounded wheel dust kick-up directly behind spinning tires along movement path
+    const horizVelMag = Math.hypot(actor.vel.x, actor.vel.z);
+    const speedRatioNow = Math.min(1, horizVelMag / Math.max(1, maxSpeed));
+    if (actor.grounded && !actor.skyDropping && speedRatioNow > 0.34 && distToPlayer < 42) {
+      actor.tireDustTimer -= dt;
+      if (actor.tireDustTimer <= 0) {
+        actor.tireDustTimer = actor.isSprinting ? 0.09 : 0.14;
+        const backX = -actor.vel.x / Math.max(0.1, horizVelMag);
+        const backZ = -actor.vel.z / Math.max(0.1, horizVelMag);
+        _vecE.set(
+          actor.pos.x + backX * 0.52,
+          actor.pos.y,
+          actor.pos.z + backZ * 0.52
+        );
+        this.spawnTireDust(_vecE, actor.isSprinting ? 2 : 1, 2.0);
+      }
+    }
+
+    // Terrain slope tilt for 4-wheel suspension when driving over hills
+    let slopePitch = 0;
+    let slopeRoll = 0;
+    if (actor.grounded && !actor.skyDropping && floorY <= terrainY + 0.08) {
+      const fx = -Math.sin(actor.rotY) * 0.75;
+      const fz = -Math.cos(actor.rotY) * 0.75;
+      const rx = Math.cos(actor.rotY) * 0.65;
+      const rz = -Math.sin(actor.rotY) * 0.65;
+      const hFront = this.arena.groundHeightAt(actor.pos.x + fx, actor.pos.z + fz);
+      const hBack = this.arena.groundHeightAt(actor.pos.x - fx, actor.pos.z - fz);
+      const hRight = this.arena.groundHeightAt(actor.pos.x + rx, actor.pos.z + rz);
+      const hLeft = this.arena.groundHeightAt(actor.pos.x - rx, actor.pos.z - rz);
+      slopePitch = Math.atan2(hBack - hFront, 1.5);
+      slopeRoll = Math.atan2(hLeft - hRight, 1.3);
+    }
+
     if (!skipFarAnim) {
       animateRobotRig(actor.rig, {
         time: this.elapsed,
         dt: this.isRoyaleMode && distToPlayer > 56 ? dt * 3 : dt,
-        speedRatio: Math.min(1, Math.hypot(actor.vel.x, actor.vel.z) / Math.max(1, maxSpeed)),
+        speedRatio: speedRatioNow,
         turnRate: actor.turnRate,
         hoverBase: actor.isBoss ? 2.8 : cls.hoverHeight,
         groundY: floorY,
@@ -3505,6 +3758,13 @@ export class ArenaGameEngine {
         parts: actor.parts,
         alive: actor.alive,
         reloading: actor.reloading,
+        suspensionCompress: actor.suspensionCompress,
+        slopePitch,
+        slopeRoll,
+        velX: actor.vel.x,
+        velZ: actor.vel.z,
+        actorYaw: actor.rotY,
+        grounded: actor.grounded,
         expression:
           actor.hitFlash <= 0 && !actor.ultActive && actor.happyTimer > 0 ? 'happy' : undefined,
       });
@@ -3826,7 +4086,7 @@ export class ArenaGameEngine {
         ) {
           continue;
         }
-        const bodyCenterY = actor.isBoss ? 2.6 : 1.32;
+        const bodyCenterY = actor.isBoss ? 2.6 : 1.1;
         const hitRadius = (actor.isBoss ? 2.4 : 0.96) + p.radius;
         _vecB.copy(actor.pos).add(new THREE.Vector3(0, bodyCenterY, 0));
         if (p.pos.distanceTo(_vecB) <= hitRadius) {
@@ -3837,13 +4097,13 @@ export class ArenaGameEngine {
             actor.empSlowTimer = Math.max(actor.empSlowTimer, 0.45);
             this.spawnLightningArc(
               p.pos,
-              actor.pos.clone().add(new THREE.Vector3(0, 1.5, 0)),
+              actor.pos.clone().add(new THREE.Vector3(0, 1.25, 0)),
               0x22d3ee,
               0.15
             );
           }
 
-          const headHeightThreshold = actor.pos.y + 1.52;
+          const headHeightThreshold = actor.pos.y + 1.32;
           const isHeadshot = !actor.isBoss && p.pos.y >= headHeightThreshold;
           const dealtDmg = isHeadshot ? Math.round(p.damage * 1.75) : p.damage;
 
@@ -4090,10 +4350,18 @@ export class ArenaGameEngine {
   }
 
   private updateTurretsAndTraps(dt: number) {
+    const turretGrav = ARENA_MAPS[this.config.map].gravity;
     for (let i = this.turrets.length - 1; i >= 0; i--) {
       const t = this.turrets[i];
       t.life -= dt;
       t.fireTimer -= dt;
+      const tGround = this.arena.groundHeightAt(t.pos.x, t.pos.z) + 0.24;
+      if (t.pos.y > tGround) {
+        t.velY -= turretGrav * dt;
+        t.pos.y = Math.max(tGround, t.pos.y + t.velY * dt);
+        if (t.pos.y <= tGround) t.velY = 0;
+        t.mesh.position.y = t.pos.y;
+      }
       if (t.fireTimer <= 0) {
         t.fireTimer = 0.65;
         let closest: ActorState | null = null;
@@ -4112,7 +4380,7 @@ export class ArenaGameEngine {
             .add(new THREE.Vector3(0, 1.3, 0))
             .sub(t.pos.clone().add(new THREE.Vector3(0, 0.7, 0)))
             .normalize();
-          t.mesh.lookAt(closest.pos.x, 0.5, closest.pos.z);
+          t.mesh.lookAt(closest.pos.x, t.pos.y + 0.25, closest.pos.z);
           this.spawnProjectile({
             ownerId: t.ownerId,
             ownerTeam: t.team,
@@ -4418,6 +4686,20 @@ export class ArenaGameEngine {
       return;
     }
 
+    // Smooth exponential aim damping for steady, controllable camera feel
+    const aimSmooth = Math.min(1, dt * 28);
+    this.camYaw = THREE.MathUtils.lerp(this.camYaw, this.targetCamYaw, aimSmooth);
+    this.camPitch = THREE.MathUtils.lerp(this.camPitch, this.targetCamPitch, aimSmooth);
+
+    if (player.skyDropping || this.combatFrozen) {
+      this.scopeActive = false;
+    }
+    this.scopeBlend = THREE.MathUtils.lerp(
+      this.scopeBlend,
+      this.scopeActive ? 1 : 0,
+      Math.min(1, dt * 12)
+    );
+
     const presets: Record<CameraModeId, { dist: number; height: number; shoulder: number; fov: number }> = {
       chase: { dist: 6.2, height: 2.25, shoulder: 0.55, fov: 68 },
       shoulder: { dist: 3.55, height: 1.85, shoulder: 1.05, fov: 58 },
@@ -4426,20 +4708,25 @@ export class ArenaGameEngine {
     const preset = presets[this.cameraMode];
     const introRatio =
       this.isTeamPrepMode && this.elapsed < 1.6 ? Math.pow(1 - this.elapsed / 1.6, 2) : 0;
-    const targetDist =
+    const baseDist =
       preset.dist + (player.dashActiveTimer > 0 ? 1.1 : 0) + introRatio * 5.6;
-    const targetHeight = preset.height + introRatio * 2.2;
-    const targetFov =
+    const baseHeight = preset.height + introRatio * 2.2;
+    const baseFov =
       preset.fov +
       (player.isSprinting ? 4 : 0) +
       (player.classId === 'blaze' && player.skillActiveTimer > 0 ? 5 : 0) +
       (player.dashActiveTimer > 0 || player.ultActive ? 6 : 0);
 
-    const smooth = Math.min(1, dt * 10);
+    const targetDist = THREE.MathUtils.lerp(baseDist, 3.15, this.scopeBlend);
+    const targetHeight = THREE.MathUtils.lerp(baseHeight, 1.72, this.scopeBlend);
+    const targetShoulder = THREE.MathUtils.lerp(preset.shoulder, 0.92, this.scopeBlend);
+    const targetFov = THREE.MathUtils.lerp(baseFov, 36, this.scopeBlend);
+
+    const smooth = Math.min(1, dt * 12);
     this.camDistCurrent = THREE.MathUtils.lerp(this.camDistCurrent, targetDist, smooth);
     this.camHeightCurrent = THREE.MathUtils.lerp(this.camHeightCurrent, targetHeight, smooth);
-    this.camShoulderCurrent = THREE.MathUtils.lerp(this.camShoulderCurrent, preset.shoulder, smooth);
-    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, dt * 10);
+    this.camShoulderCurrent = THREE.MathUtils.lerp(this.camShoulderCurrent, targetShoulder, smooth);
+    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, dt * 12);
     this.camera.updateProjectionMatrix();
 
     const effPitch = THREE.MathUtils.clamp(this.camPitch - this.pitchRecoilOffset, -0.25, 0.95);
@@ -4537,7 +4824,7 @@ export class ArenaGameEngine {
       if (!other.alive || !this.areHostile(player, other) || other.invisibleTimer > 0) continue;
       const center = new THREE.Vector3(
         other.pos.x,
-        other.pos.y + (other.isBoss ? 2.6 : 1.35),
+        other.pos.y + (other.isBoss ? 2.6 : 1.1),
         other.pos.z
       );
       const toCenter = center.clone().sub(rayOrigin);
@@ -4783,6 +5070,8 @@ export class ArenaGameEngine {
       killFeed: [...this.killFeed],
       isMultiplayer: this.config.isMultiplayer,
       connectedHumans: humanCount,
+      isScoped: this.scopeActive,
+      scopeZoom: Number((1 + this.scopeBlend * 0.9).toFixed(1)),
     });
   }
 

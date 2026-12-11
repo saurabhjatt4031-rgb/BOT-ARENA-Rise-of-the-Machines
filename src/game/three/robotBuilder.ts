@@ -19,6 +19,11 @@ export type FaceExpression =
 export interface RobotRig {
   root: THREE.Group;
   bodyGroup: THREE.Group;
+  wheelBaseGroup: THREE.Group;
+  wheelRollGroups: THREE.Group[];
+  frontSteerGroups: THREE.Group[];
+  wheelRollAngle: number;
+  wheelRadius: number;
   leftArm: THREE.Group;
   rightArm: THREE.Group;
   faceScreenMesh: THREE.Mesh;
@@ -757,13 +762,13 @@ export function buildRobotRig(
   right.arm.position.set(0.62, -0.02, 0.02);
   bodyGroup.add(right.arm);
 
-  // 7. Bottom Machined Hover Thruster Bell + Glowing Ion Ring
-  const thrusterBell = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.19, 0.27, 0.14, 22),
+  // 7. Lower Turret Socket & Sky-Drop Boost Ring (hidden when driving on wheels)
+  const turretSocket = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.24, 0.28, 0.14, 22),
     darkSteelMat
   );
-  thrusterBell.position.y = -0.58;
-  bodyGroup.add(thrusterBell);
+  turretSocket.position.y = -0.58;
+  bodyGroup.add(turretSocket);
 
   const thrusterMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(customization.boosterColor),
@@ -777,7 +782,145 @@ export function buildRobotRig(
   );
   thrusterRing.rotation.x = Math.PI / 2;
   thrusterRing.position.y = -0.64;
+  thrusterRing.visible = false;
   bodyGroup.add(thrusterRing);
+
+  // 7b. Grounded 4-Wheel Suspension Chassis (zero hover gap, tires rest flush at y = 0)
+  const wheelBaseGroup = new THREE.Group();
+  wheelBaseGroup.scale.setScalar(cfg.bodyScale);
+  root.add(wheelBaseGroup);
+
+  const wheelR = 0.295;
+  const tireMat = new THREE.MeshStandardMaterial({
+    color: 0x111827,
+    metalness: 0.12,
+    roughness: 0.88,
+  });
+
+  // Armored lower wheelbase skid plate + front bumper + rear diffuser
+  const chassisBlock = new THREE.Mesh(
+    new THREE.BoxGeometry(0.7, 0.14, 0.92),
+    darkSteelMat
+  );
+  chassisBlock.position.set(0, wheelR + 0.03, 0);
+  chassisBlock.castShadow = castShadows;
+  chassisBlock.receiveShadow = castShadows;
+  wheelBaseGroup.add(chassisBlock);
+
+  const frontBumper = new THREE.Mesh(
+    new THREE.BoxGeometry(0.58, 0.1, 0.14),
+    chromeTrimMat
+  );
+  frontBumper.position.set(0, wheelR + 0.02, 0.51);
+  wheelBaseGroup.add(frontBumper);
+
+  for (const hx of [-0.18, 0.18]) {
+    const headlight = new THREE.Mesh(
+      new THREE.BoxGeometry(0.11, 0.05, 0.04),
+      accentMat
+    );
+    headlight.position.set(hx, wheelR + 0.03, 0.575);
+    wheelBaseGroup.add(headlight);
+  }
+
+  const rearDiffuser = new THREE.Mesh(
+    new THREE.BoxGeometry(0.56, 0.11, 0.12),
+    darkSteelMat
+  );
+  rearDiffuser.position.set(0, wheelR + 0.02, -0.49);
+  wheelBaseGroup.add(rearDiffuser);
+
+  // Central hydraulic turret column connecting wheelbase up into spherical torso
+  const turretColumn = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.2, 0.26, 0.3, 18),
+    darkSteelMat
+  );
+  turretColumn.position.set(0, wheelR + 0.19, 0);
+  turretColumn.castShadow = castShadows;
+  wheelBaseGroup.add(turretColumn);
+
+  const swivelBearing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.24, 0.032, 10, 24),
+    orangeMetalMat
+  );
+  swivelBearing.rotation.x = Math.PI / 2;
+  swivelBearing.position.set(0, wheelR + 0.24, 0);
+  wheelBaseGroup.add(swivelBearing);
+
+  // Shared geometries for the 4 wheels (high-contrast treads & spokes so rolling is unmistakable)
+  const tireGeo = new THREE.CylinderGeometry(wheelR, wheelR, 0.22, 22);
+  tireGeo.rotateZ(Math.PI / 2);
+  const rimGeo = new THREE.CylinderGeometry(wheelR * 0.6, wheelR * 0.6, 0.232, 16);
+  rimGeo.rotateZ(Math.PI / 2);
+  const treadGeo = new THREE.BoxGeometry(0.23, 0.032, 0.068);
+  const spokeGeoA = new THREE.BoxGeometry(0.242, wheelR * 1.12, 0.048);
+  const spokeGeoB = new THREE.BoxGeometry(0.242, 0.048, wheelR * 1.12);
+  const hubRingGeo = new THREE.TorusGeometry(wheelR * 0.44, 0.024, 8, 18);
+  hubRingGeo.rotateY(Math.PI / 2);
+  const axleGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.34, 10);
+  axleGeo.rotateZ(Math.PI / 2);
+  const shockGeo = new THREE.CylinderGeometry(0.036, 0.044, 0.24, 10);
+  const fenderGeo = new THREE.BoxGeometry(0.22, 0.042, 0.24);
+
+  const wheelRollGroups: THREE.Group[] = [];
+  const frontSteerGroups: THREE.Group[] = [];
+
+  for (const sz of [0.37, -0.37]) {
+    for (const sx of [-1, 1] as const) {
+      // Cross axle & angled shock strut
+      const axle = new THREE.Mesh(axleGeo, darkSteelMat);
+      axle.position.set(sx * 0.38, wheelR, sz);
+      wheelBaseGroup.add(axle);
+
+      const shock = new THREE.Mesh(shockGeo, orangeMetalMat);
+      shock.position.set(sx * 0.36, wheelR + 0.11, sz);
+      shock.rotation.z = sx * 0.72;
+      wheelBaseGroup.add(shock);
+
+      // Steering knuckle + compact wheel arch fender (keeps treads visible from rear & side)
+      const steerGroup = new THREE.Group();
+      steerGroup.position.set(sx * 0.54, wheelR, sz);
+      wheelBaseGroup.add(steerGroup);
+      if (sz > 0) frontSteerGroups.push(steerGroup);
+
+      const fender = new THREE.Mesh(fenderGeo, armorMat);
+      fender.position.set(0, wheelR + 0.055, 0);
+      fender.castShadow = castShadows;
+      steerGroup.add(fender);
+
+      // Rolling wheel assembly (tire + 8 visible tread cleats + alloy rim + glowing hub + spokes)
+      const rollGroup = new THREE.Group();
+      steerGroup.add(rollGroup);
+      wheelRollGroups.push(rollGroup);
+
+      const tire = new THREE.Mesh(tireGeo, tireMat);
+      tire.castShadow = castShadows;
+      tire.receiveShadow = castShadows;
+      rollGroup.add(tire);
+
+      for (let k = 0; k < 8; k++) {
+        const ang = (k * Math.PI) / 4;
+        const cleat = new THREE.Mesh(
+          treadGeo,
+          k % 4 === 0 ? accentMat : chromeTrimMat
+        );
+        cleat.position.set(0, Math.cos(ang) * (wheelR - 0.002), Math.sin(ang) * (wheelR - 0.002));
+        cleat.rotation.x = -ang;
+        rollGroup.add(cleat);
+      }
+
+      const rim = new THREE.Mesh(rimGeo, darkSteelMat);
+      rollGroup.add(rim);
+
+      const hubRing = new THREE.Mesh(hubRingGeo, accentMat);
+      hubRing.position.x = sx * 0.114;
+      rollGroup.add(hubRing);
+
+      const spokeA = new THREE.Mesh(spokeGeoA, chromeTrimMat);
+      const spokeB = new THREE.Mesh(spokeGeoB, chromeTrimMat);
+      rollGroup.add(spokeA, spokeB);
+    }
+  }
 
   // 8. Titan Blue Energy Barrier Shield Dome
   const shieldMat = new THREE.MeshStandardMaterial({
@@ -882,6 +1025,7 @@ export function buildRobotRig(
     faceScreenMat,
     boosterGlowMat,
     thrusterMat,
+    tireMat,
     ...left.extraMats,
     ...right.extraMats,
   ];
@@ -889,6 +1033,11 @@ export function buildRobotRig(
   return {
     root,
     bodyGroup,
+    wheelBaseGroup,
+    wheelRollGroups,
+    frontSteerGroups,
+    wheelRollAngle: 0,
+    wheelRadius: wheelR * cfg.bodyScale,
     leftArm: left.arm,
     rightArm: right.arm,
     faceScreenMesh,
@@ -925,6 +1074,8 @@ export function buildBossRig(isSoftwareGl = false): RobotRig {
     isSoftwareGl
   );
   rig.bodyGroup.scale.setScalar(2.65);
+  rig.wheelBaseGroup.scale.setScalar(2.65);
+  rig.wheelRadius = 0.295 * 2.65;
   rig.bodyGroup.position.y = 2.8;
   rig.contactShadow.scale.setScalar(2.6);
   rig.isBoss = true;
@@ -955,6 +1106,13 @@ export function animateRobotRig(
     alive: boolean;
     reloading?: boolean;
     expression?: FaceExpression;
+    suspensionCompress?: number;
+    slopePitch?: number;
+    slopeRoll?: number;
+    velX?: number;
+    velZ?: number;
+    actorYaw?: number;
+    grounded?: boolean;
   }
 ) {
   const expr: FaceExpression =
@@ -1006,7 +1164,7 @@ export function animateRobotRig(
     return;
   }
 
-  rig.thrusterRing.visible = true;
+  rig.thrusterRing.visible = Boolean(params.skyDropping);
   rig.gliderGroup.visible = Boolean(params.skyDropping);
   const skillT = Math.max(0, params.skillAnimTimer ?? 0);
   let skillBobOffset = 0;
@@ -1017,30 +1175,110 @@ export function animateRobotRig(
   if (skillT > 0) {
     const p = Math.min(1, skillT / 0.65);
     if (params.classId === 'shadow') {
-      skillBobOffset = -Math.sin(p * Math.PI) * 0.25;
+      skillBobOffset = -Math.sin(p * Math.PI) * 0.08;
       skillYawSpin = Math.sin(p * Math.PI) * 0.55;
     } else if (params.classId === 'titan') {
-      skillBobOffset = Math.sin(p * Math.PI) * 0.22;
+      skillBobOffset = Math.sin(p * Math.PI) * 0.06;
       skillArmRaise = -Math.sin(p * Math.PI) * 0.45;
     } else if (params.classId === 'blaze') {
-      skillPitchOffset = Math.sin(p * Math.PI) * 0.28;
-      skillBobOffset = Math.sin(p * Math.PI) * 0.15;
+      skillPitchOffset = Math.sin(p * Math.PI) * 0.2;
+      skillBobOffset = -Math.sin(p * Math.PI) * 0.04;
     } else if (params.classId === 'medic') {
-      skillBobOffset = Math.sin(p * Math.PI) * 0.36;
+      skillBobOffset = Math.sin(p * Math.PI) * 0.08;
       skillArmRaise = -Math.sin(p * Math.PI) * 0.65;
     }
   }
 
-  const bob = Math.sin(params.time * 4.2) * 0.085;
-  const targetY =
-    params.hoverBase +
-    bob +
-    skillBobOffset +
-    (params.emoteTime > 0 ? Math.abs(Math.sin(params.emoteTime * 8)) * 0.45 : 0);
-  rig.bodyGroup.position.y = THREE.MathUtils.lerp(rig.bodyGroup.position.y, targetY, params.dt * 12);
+  // 4-Wheel Steering & Zero-Slip Rolling Physics:
+  // Align wheelbase toward travel vector (using reverse gear when backing up) so wheels roll along movement instead of sliding sideways
+  const wrapAngle = (a: number) => {
+    let x = a;
+    while (x > Math.PI) x -= Math.PI * 2;
+    while (x < -Math.PI) x += Math.PI * 2;
+    return x;
+  };
 
-  const targetPitch = (params.skyDropping ? 0.36 : params.speedRatio * 0.2) + skillPitchOffset;
-  const targetRoll = THREE.MathUtils.clamp(-params.turnRate * 0.35, -0.35, 0.35);
+  const vx = params.velX ?? 0;
+  const vz = params.velZ ?? 0;
+  const horizSpeed = Math.hypot(vx, vz);
+  const currWheelYaw = rig.wheelBaseGroup.rotation.y;
+  let targetWheelYaw = currWheelYaw;
+  let signedRollSpeed = params.speedRatio * 10;
+  let steerAngle = THREE.MathUtils.clamp(params.turnRate * 0.42, -0.38, 0.38);
+
+  if (params.velX !== undefined && params.velZ !== undefined) {
+    if (horizSpeed > 0.25 && !params.skyDropping) {
+      const yaw = params.actorYaw ?? 0;
+      const fx = -Math.sin(yaw);
+      const fz = -Math.cos(yaw);
+      const lx = -Math.cos(yaw);
+      const lz = Math.sin(yaw);
+      const localFwd = vx * fx + vz * fz;
+      const localLeft = vx * lx + vz * lz;
+      const travelYaw = Math.atan2(localLeft, localFwd);
+
+      const dFwd = wrapAngle(travelYaw - currWheelYaw);
+      const dRev = wrapAngle(travelYaw + Math.PI - currWheelYaw);
+      if (Math.abs(dRev) < Math.abs(dFwd) - 0.18) {
+        targetWheelYaw = travelYaw + Math.PI;
+        signedRollSpeed = -horizSpeed * Math.cos(dRev);
+      } else {
+        targetWheelYaw = travelYaw;
+        signedRollSpeed = horizSpeed * Math.cos(dFwd);
+      }
+
+      const yawStep = wrapAngle(targetWheelYaw - currWheelYaw);
+      rig.wheelBaseGroup.rotation.y = wrapAngle(currWheelYaw + yawStep * Math.min(1, params.dt * 13));
+
+      const turnDir = signedRollSpeed >= 0 ? 1 : -1;
+      steerAngle = THREE.MathUtils.clamp(
+        yawStep * 1.45 * turnDir + params.turnRate * 0.18,
+        -0.46,
+        0.46
+      );
+    } else {
+      // Stopped or turning in place: return front wheels to straight and settle wheelbase gently
+      steerAngle = THREE.MathUtils.clamp(params.turnRate * 0.28, -0.35, 0.35);
+      signedRollSpeed = Math.abs(params.turnRate) > 0.35 ? Math.abs(params.turnRate) * 0.65 : 0;
+    }
+
+    const effectiveR = Math.max(0.18, rig.wheelRadius || 0.295);
+    const groundGrip = params.grounded === false || params.skyDropping ? 0.22 : 1.0;
+    rig.wheelRollAngle += (signedRollSpeed / effectiveR) * groundGrip * params.dt;
+  } else {
+    rig.wheelRollAngle += (params.speedRatio * 18 + Math.abs(params.turnRate) * 2.5) * params.dt;
+  }
+
+  for (const wg of rig.wheelRollGroups) {
+    wg.rotation.x = rig.wheelRollAngle;
+  }
+  for (const fg of rig.frontSteerGroups) {
+    fg.rotation.y = THREE.MathUtils.lerp(fg.rotation.y, steerAngle, params.dt * 14);
+  }
+
+  // Grounded suspension ride with wheel-coupled micro-rumble & landing compression
+  const rollVibration =
+    params.skyDropping
+      ? Math.sin(params.time * 5) * 0.05
+      : Math.sin(rig.wheelRollAngle * 2) * 0.01 * params.speedRatio;
+  const compress = Math.max(0, params.suspensionCompress ?? 0);
+  const targetY =
+    params.hoverBase -
+    compress +
+    rollVibration +
+    skillBobOffset +
+    (params.emoteTime > 0 ? Math.abs(Math.sin(params.emoteTime * 8)) * 0.14 : 0);
+  rig.bodyGroup.position.y = THREE.MathUtils.lerp(rig.bodyGroup.position.y, targetY, params.dt * 14);
+
+  // Hug terrain slopes with chassis & wheelbase suspension
+  const slopeP = params.skyDropping ? 0 : THREE.MathUtils.clamp(params.slopePitch ?? 0, -0.28, 0.28);
+  const slopeR = params.skyDropping ? 0 : THREE.MathUtils.clamp(params.slopeRoll ?? 0, -0.28, 0.28);
+  rig.wheelBaseGroup.rotation.x = THREE.MathUtils.lerp(rig.wheelBaseGroup.rotation.x, slopeP, params.dt * 10);
+  rig.wheelBaseGroup.rotation.z = THREE.MathUtils.lerp(rig.wheelBaseGroup.rotation.z, slopeR, params.dt * 10);
+
+  const driveTilt = params.velX !== undefined ? THREE.MathUtils.clamp(signedRollSpeed * 0.008, -0.1, 0.1) : params.speedRatio * 0.12;
+  const targetPitch = (params.skyDropping ? 0.36 : driveTilt) + skillPitchOffset + slopeP * 0.7;
+  const targetRoll = THREE.MathUtils.clamp(-params.turnRate * 0.16 + slopeR * 0.7, -0.26, 0.26);
   rig.bodyGroup.rotation.x = THREE.MathUtils.lerp(rig.bodyGroup.rotation.x, targetPitch, params.dt * 10);
   rig.bodyGroup.rotation.z = THREE.MathUtils.lerp(rig.bodyGroup.rotation.z, targetRoll, params.dt * 10);
 

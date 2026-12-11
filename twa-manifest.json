@@ -1,0 +1,18 @@
+{
+  "packageId": "com.botarena.machines",
+  "host": "ais-pre-m365fh24hlochh7p4svuam-1029490692809.asia-east1.run.app",
+  "name": "BOT ARENA: Rise of the Machines",
+  "launcherName": "BOT ARENA",
+  "display": "fullscreen",
+  "themeColor": "#0B0E14",
+  "navigationColor": "#0B0E14",
+  "backgroundColor": "#0B0E14",
+  "startUrl": "/",
+  "iconUrl": "https://ais-pre-m365fh24hlochh7p4svuam-1029490692809.asia-east1.run.app/pwa-512x512.png",
+  "maskableIconUrl": "https://ais-pre-m365fh24hlochh7p4svuam-1029490692809.asia-east1.run.app/pwa-maskable-512x512.png",
+  "splashScreenFadeOutDuration": 300,
+  "orientation": "landscape",
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "webManifestUrl": "https://ais-pre-m365fh24hlochh7p4svuam-1029490692809.asia-east1.run.app/manifest.webmanifest"
+}

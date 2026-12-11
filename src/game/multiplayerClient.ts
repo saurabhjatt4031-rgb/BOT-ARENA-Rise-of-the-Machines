@@ -45,6 +45,35 @@ export interface MultiplayerClientHandlers {
   onError?: (msg: string) => void;
 }
 
+const DEFAULT_REMOTE_SERVER =
+  'https://ais-pre-m365fh24hlochh7p4svuam-1029490692809.asia-east1.run.app';
+
+function resolveWebSocketUrl(): string {
+  const configured = (import.meta.env.VITE_MULTIPLAYER_SERVER_URL as string | undefined)?.trim();
+  if (configured) {
+    const clean = configured.replace(/\/+$/, '');
+    const wsBase = clean.replace(/^https:\/\//i, 'wss://').replace(/^http:\/\//i, 'ws://');
+    return wsBase.endsWith('/ws') ? wsBase : `${wsBase}/ws`;
+  }
+
+  const proto = window.location.protocol;
+  const host = window.location.hostname;
+  const isLocalPackagedElectron =
+    host === '127.0.0.1' &&
+    window.location.port !== '' &&
+    window.location.port !== '3000';
+  const isNativeContainer =
+    proto === 'file:' || proto === 'capacitor:' || proto === 'app:' || isLocalPackagedElectron;
+
+  if (isNativeContainer) {
+    const wsBase = DEFAULT_REMOTE_SERVER.replace(/^https:\/\//i, 'wss://');
+    return `${wsBase}/ws`;
+  }
+
+  const wsProto = proto === 'https:' ? 'wss' : 'ws';
+  return `${wsProto}://${window.location.host}/ws`;
+}
+
 export class MultiplayerClient {
   private ws: WebSocket | null = null;
   private connectPromise: Promise<boolean> | null = null;
@@ -65,8 +94,7 @@ export class MultiplayerClient {
       return this.connectPromise;
     }
     this.connectPromise = new Promise((resolve) => {
-      const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
-      const url = `${proto}://${window.location.host}/ws`;
+      const url = resolveWebSocketUrl();
       const ws = new WebSocket(url);
       this.ws = ws;
 

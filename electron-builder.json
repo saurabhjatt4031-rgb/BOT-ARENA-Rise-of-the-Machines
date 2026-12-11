@@ -1,0 +1,40 @@
+{
+  "$schema": "https://raw.githubusercontent.com/electron-user-team/electron-builder/master/packages/app-builder-lib/scheme.json",
+  "appId": "com.botarena.machines",
+  "productName": "BOT ARENA",
+  "directories": {
+    "output": "release"
+  },
+  "files": [
+    "dist/**/*",
+    "electron/**/*",
+    "public/icon.png"
+  ],
+  "win": {
+    "target": [
+      {
+        "target": "nsis",
+        "arch": ["x64"]
+      },
+      {
+        "target": "portable",
+        "arch": ["x64"]
+      }
+    ],
+    "icon": "public/icon.png"
+  },
+  "mac": {
+    "category": "public.app-category.action-games",
+    "target": ["dmg", "zip"],
+    "icon": "public/icon.png"
+  },
+  "linux": {
+    "category": "Game",
+    "target": ["AppImage"],
+    "icon": "public/icon.png"
+  },
+  "nsis": {
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true
+  }
+}
